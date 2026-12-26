@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { buildProductionDocument, defaultDocumentOptions, DOCUMENT_TYPES, isBoxDocument, type DocumentType } from "../productionDocuments";
-import type { ProductionData, ProductionRow } from "../production";
+import { productionCsv, type ProductionData, type ProductionRow } from "../production";
 import type { TitleBlock } from "../types";
 import type { PaperSize } from "../productionDocumentPdf";
 import "./Logistics.css";
@@ -14,6 +14,8 @@ export default function DocumentsPanel({rows,data,title,titleBlock}:{rows:Produc
   const containers=data.logistics?.containers??[];
   const scoped=useMemo(()=>buildProductionDocument(rows,data,title,titleBlock,options,new Date().toLocaleString()),[rows,data,title,titleBlock,options]);
   const typesWithProgress=["packing","setup","teardown","return"];
+  const group=options.type==="manifest"?"manifest":options.type==="connections"?"connections":options.type==="labels"?"labels":"crew";
+  const exportCsv=()=>{const blob=new Blob(["\ufeff"+productionCsv(rows,data)],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download=title+" - Manifest.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
   const isLabel=options.type==="labels";
   const units=scoped.sections.reduce((n,s)=>n+s.lines.reduce((v,l)=>v+l.quantity,0),0);
   const changeType=(type:DocumentType)=>{setOptions(old=>({...old,type,container:"all",...(type==="labels"?{source:"all",area:"all"}:{}),includeNotes:!["manifest","connections"].includes(type)}));setError("");};
@@ -31,18 +33,20 @@ export default function DocumentsPanel({rows,data,title,titleBlock}:{rows:Produc
   };
   return <section className="log-panel docs-panel">
     <div className="log-heading"><div><h2>Production documents</h2><p className="log-muted">Create a PDF snapshot to print or send to organizers and crew. No project access is shared.</p></div></div>
-    <div className="docs-types" role="group" aria-label="Document type">{Object.entries(DOCUMENT_TYPES).map(([k,v])=><button key={k} aria-pressed={k===options.type} onClick={()=>changeType(k as DocumentType)}>{v}</button>)}</div>
+    <div className="docs-types" role="group" aria-label="Document type">{([["manifest","Equipment list"],["connections","Connection schedule"],["crew","Crew checklist"],["labels","Box labels"]] as const).map(([k,v])=><button key={k} aria-pressed={k===group} onClick={()=>changeType(k==="crew"?"packing":k)}>{v}</button>)}</div>
     <div className="log-form">
-      <div className="log-fields">
+      {group==="crew"&&<label>Checklist / sheet<select value={options.type} onChange={e=>changeType(e.target.value as DocumentType)}>{(["packing","setup","teardown","return","contents"] as const).map(t=><option key={t} value={t}>{DOCUMENT_TYPES[t]}</option>)}</select></label>}
+      {options.type==="packing"&&<label>Group packing checklist by <select value={options.packingByBox?"box":"source"} onChange={e=>setOptions(o=>({...o,packingByBox:e.target.value==="box",container:"all"}))}><option value="source">Equipment source</option><option value="box">Box / case</option></select></label>}
+      <details><summary>Filters and print options</summary><div className="log-fields">
         {!isLabel&&<><label>Source<select value={options.source} onChange={e=>setOptions(o=>({...o,source:e.target.value,container:"all"}))}><option value="all">All sources</option><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
         <label>Area<select value={options.area} onChange={e=>setOptions(o=>({...o,area:e.target.value,container:"all"}))}><option value="all">All areas</option>{[...new Set(rows.filter(r=>!r.excluded).map(r=>r.location))].sort().map(a=><option key={a} value={a}>{a||"No area"}</option>)}</select></label></>}
-        {isBoxDocument(options.type)&&<label>Container<select value={options.container} onChange={e=>setOptions(o=>({...o,container:e.target.value}))}><option value="all">All containers</option>{containers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}{!isLabel&&<><option value="unassigned">Unassigned container</option><option value="verify">Verify partial quantities</option></>}</select></label>}
+        {isBoxDocument(options.type,options.packingByBox)&&<label>Container<select value={options.container} onChange={e=>setOptions(o=>({...o,container:e.target.value}))}><option value="all">All containers</option>{containers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}{!isLabel&&<><option value="unassigned">Unassigned container</option><option value="verify">Verify partial quantities</option></>}</select></label>}
         {typesWithProgress.includes(options.type)&&<label>Quantities<select value={options.remaining?"remaining":"all"} onChange={e=>setOptions(o=>({...o,remaining:e.target.value==="remaining"}))}><option value="remaining">Remaining only</option><option value="all">All eligible quantities</option></select></label>}
         <label>Paper size<select value={paper} onChange={e=>setPaper(e.target.value as PaperSize)}><option value="letter">Letter (8.5 × 11 in)</option><option value="a4">A4</option></select></label>
       </div>
       <div className="log-actions">{!isLabel&&<label className="log-check-label"><input type="checkbox" checked={options.includeSources} onChange={e=>setOptions(o=>({...o,includeSources:e.target.checked}))}/> Include equipment owners</label>}
-        <label className="log-check-label"><input type="checkbox" checked={options.includeNotes} onChange={e=>setOptions(o=>({...o,includeNotes:e.target.checked}))}/> Include item / container notes</label></div>
-      <div className="docs-export"><button className="log-primary" disabled={busy||!scoped.sections.length} onClick={()=>void download()}>{busy?"Creating PDF…":"Download PDF"}</button><span className="log-muted">{isLabel?scoped.sections.length+" labels":units+" units · "+scoped.sections.length+" sections"} · Print from your PDF viewer or share the file.</span></div>
+        <label className="log-check-label"><input type="checkbox" checked={options.includeNotes} onChange={e=>setOptions(o=>({...o,includeNotes:e.target.checked}))}/> Include item / container notes</label></div></details>
+      <div className="docs-export"><button className="log-primary" disabled={busy||!scoped.sections.length} onClick={()=>void download()}>{busy?"Creating PDF…":"Download PDF"}</button>{group==="manifest"&&<button onClick={exportCsv}>Export full manifest CSV</button>}<span className="log-muted">{isLabel?scoped.sections.length+" labels":units+" units · "+scoped.sections.length+" sections"} · Print from your PDF viewer or share the file.</span></div>
       {error&&<p role="alert" className="log-error">{error}</p>}
     </div>
     <div className="docs-preview">

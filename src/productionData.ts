@@ -8,7 +8,7 @@ export type SourceType = typeof SOURCE_TYPES[number];
 export const CATEGORIES = ["Equipment", "Cable", "Power", "Adapter", "Accessory", "Consumable", "Other"] as const;
 export type ProductionCategory = typeof CATEGORIES[number];
 export interface ProductionSource { id: string; name: string; type: SourceType }
-export interface ManualProductionItem { id: string; name: string; category: ProductionCategory; quantity: number; length: string; location: string; notes: string }
+export interface ManualProductionItem { stockroomItemId?: string; id: string; name: string; category: ProductionCategory; quantity: number; length: string; location: string; notes: string }
 export interface ProductionAssignment {
   sourceId?: string;
   /** A logical signal path, integrated component, or other item that isn't packed separately. */
@@ -44,6 +44,7 @@ export interface ProductionRow {
   id: string; name: string; category: ProductionCategory; quantity: number;
   length: string; estimatedLength?: string; location: string; notes: string;
   detail: string; signature: string; sourceId: string; excluded: boolean;
+  templateId?: string; stockroomItemId?: string; cableKind?: string;
   counts: Record<ProductionStage, number>; manual?: boolean; cable?: CableScheduleRow;
 }
 export const defaultProduction = (): ProductionData => ({
@@ -76,7 +77,7 @@ export function normalizeProduction(input: unknown): ProductionData {
   for (const v of Array.isArray(raw.manualItems) ? raw.manualItems : []) {
     const x = record(v); const id = str(x.id); const name = str(x.name).trim();
     if (!id || !name || seen.has(id)) continue;
-    seen.add(id); manualItems.push({id, name, category: CATEGORIES.includes(x.category as ProductionCategory) ? x.category as ProductionCategory : "Other", quantity: productionQuantity(x.quantity, 1), length: str(x.length), location: str(x.location), notes: str(x.notes)});
+    seen.add(id); manualItems.push({id, name, ...(str(x.stockroomItemId)?{stockroomItemId:str(x.stockroomItemId)}:{}), category: CATEGORIES.includes(x.category as ProductionCategory) ? x.category as ProductionCategory : "Other", quantity: productionQuantity(x.quantity, 1), length: str(x.length), location: str(x.location), notes: str(x.notes)});
   }
   const assignments = Object.fromEntries(Object.entries(record(raw.assignments)).filter(([id]) => /^(device|cable|manual|rack|rack-accessory):/.test(id)).map(([id, v]) => {
     const x = record(v); const counts = record(x.counts);

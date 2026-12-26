@@ -254,6 +254,7 @@ export interface InstalledSlot {
 }
 
 export interface DeviceData {
+  stockroomItemId?: string;
   [key: string]: unknown;
   label: string;
   /** Short alternative name (e.g. "HDC-5500" instead of "Sony HDC-5500 Studio Camera").
@@ -625,6 +626,7 @@ export interface ConnectionData {
 export type ConnectionEdge = Edge<ConnectionData>;
 
 export interface DeviceTemplate {
+  stockroomItemId?: string;
   id?: string;
   version?: number;
   deviceType: string;

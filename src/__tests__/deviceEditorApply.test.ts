@@ -90,7 +90,7 @@ describe("device editor Apply keeps what the form doesn't own (#450)", () => {
     const every: Required<Pick<DeviceData, KnownKeys<DeviceData>>> = {
       label: "Amp Rack A", shortName: "Amp", useShortName: true, wrapLabel: false, hostname: "amp-a",
       deviceType: base.deviceType, ports: base.ports, offCanvas: true, patchFlipped: true, color: "#336699",
-      headerColor: "#112233", baseLabel: "Amp Rack A", model: "Amp Rack", templateId: "tpl-amp",
+      headerColor: "#112233", baseLabel: "Amp Rack A", model: "Amp Rack", templateId: "tpl-amp", stockroomItemId: "stock-amp",
       templateVersion: 3, manufacturer: "Yamaha", modelNumber: "PC-D", referenceUrl: "https://example.com",
       category: "audio", showAllPorts: true, hiddenPorts: [portIds[0]], showOnlyConnectedPorts: true,
       fitWidth: true, dhcpServer: { enabled: true }, isCableAccessory: true, integratedWithCable: true,

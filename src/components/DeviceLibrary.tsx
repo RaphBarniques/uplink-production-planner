@@ -10,6 +10,9 @@ import DebouncedSearchInput from "./DebouncedSearchInput";
 import ImportDevicesDialog from "./ImportDevicesDialog";
 import { signalLabel } from "../typeRegistry";
 import { useTypeRegistryVersion } from "../hooks/useTypeRegistryVersion";
+import { loadStockroom } from "../stockroomApi";
+import { schematicStockItems, stockTemplate } from "../stockroomPlanning";
+import type { Stockroom } from "../logisticsData";
 import { topLevelSlotCount } from "../slotDefinitions";
 
 const APP_VERSION = __APP_VERSION__;
@@ -1050,6 +1053,15 @@ function OwnedGearTab({ query }: { query: string }) {
   );
 }
 
+function StockroomPicker({query}:{query:string}){
+  const [stock,setStock]=useState<Stockroom|null>(null);
+  const [error,setError]=useState("");
+  const refresh=()=>{setError("");loadStockroom().then(r=>setStock(r.document)).catch(e=>setError(e.message));};
+  useEffect(refresh,[]);
+  const items=stock?schematicStockItems(stock).filter(i=>[i.name,i.template?.label,i.owner,i.location].join(" ").toLowerCase().includes(query.toLowerCase())):[];
+  return <div className="flex-1 overflow-y-auto p-2 space-y-2"><div className="flex justify-between text-xs"><span>Drag owned equipment onto the schematic.</span><button onClick={refresh}>Refresh</button></div>{error&&<p className="text-xs text-red-500">{error}</p>}{items.map(i=><div key={i.id} draggable onDragStart={e=>onDragStart(e,stockTemplate(i))} className="rounded border border-[var(--color-border)] p-2 cursor-grab"><div className="text-xs font-semibold">{i.name}</div><div className="text-[10px] text-[var(--color-text-muted)]">{i.quantity} owned · {i.owner}{i.location?" · "+i.location:""}</div>{!i.template&&<div className="text-[10px]">Custom device (no predefined ports)</div>}</div>)}{stock&&!items.length&&<p className="text-xs">No Stockroom equipment matches.</p>}{!stock&&!error&&<p className="text-xs">Loading Stockroom…</p>}</div>;
+}
+
 export default function DeviceLibrary() {
   const registryVersion = useTypeRegistryVersion(); // community signal labels in the filters
   const customTemplates = useSchematicStore((s) => s.customTemplates);
@@ -1062,6 +1074,7 @@ export default function DeviceLibrary() {
   const categoryOrder = useSchematicStore((s) => s.categoryOrder);
   const reorderCategory = useSchematicStore((s) => s.reorderCategory);
   const showOwnedGearPane = useSchematicStore((s) => s.showOwnedGearPane);
+  const [stockTab,setStockTab]=useState(false);
   const libraryActiveTab = useSchematicStore((s) => s.libraryActiveTab);
   const setLibraryActiveTab = useSchematicStore((s) => s.setLibraryActiveTab);
   const [search, setSearch] = useState("");
@@ -1307,28 +1320,29 @@ export default function DeviceLibrary() {
         </div>
       )}
 
-      {showOwnedGearPane && (
+      {(
         <div className="px-2 py-1.5 border-b border-[var(--color-border)] flex gap-1">
           <button
-            onClick={() => setLibraryActiveTab("devices")}
+            onClick={() => {setStockTab(false);setLibraryActiveTab("devices");}}
             className={`flex-1 rounded px-2 py-1 text-[10px] transition-colors cursor-pointer ${
-              libraryActiveTab === "devices"
+              !stockTab && libraryActiveTab === "devices"
                 ? "bg-blue-100 text-blue-700 font-semibold"
                 : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
             }`}
           >
             Devices
           </button>
-          <button
-            onClick={() => setLibraryActiveTab("owned")}
+          <button onClick={()=>setStockTab(true)} className={`flex-1 rounded px-2 py-1 text-[10px] cursor-pointer ${stockTab?"bg-blue-100 text-blue-700 font-semibold":"text-[var(--color-text-muted)]"}`}>Stockroom</button>
+          {showOwnedGearPane&&<button
+            onClick={() => {setStockTab(false);setLibraryActiveTab("owned");}}
             className={`flex-1 rounded px-2 py-1 text-[10px] transition-colors cursor-pointer ${
-              libraryActiveTab === "owned"
+              !stockTab && libraryActiveTab === "owned"
                 ? "bg-blue-100 text-blue-700 font-semibold"
                 : "text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
             }`}
           >
-            Owned Gear
-          </button>
+            Legacy gear
+          </button>}
         </div>
       )}
 
@@ -1347,11 +1361,11 @@ export default function DeviceLibrary() {
           </svg>
           <DebouncedSearchInput
             initialValue={search}
-            placeholder={libraryActiveTab === "owned" ? "Search owned gear..." : "Search devices..."}
+            placeholder={stockTab?"Search Stockroom...":libraryActiveTab === "owned" ? "Search owned gear..." : "Search devices..."}
             onSearch={setSearch}
           />
         </div>
-        {query && (
+        {query && !stockTab && (
           <div className="text-[10px] text-[var(--color-text-muted)] mt-1 px-0.5">
             {(libraryActiveTab === "owned" ? ownedResults : totalResults)} result{(libraryActiveTab === "owned" ? ownedResults : totalResults) !== 1 ? "s" : ""}
           </div>
@@ -1359,7 +1373,7 @@ export default function DeviceLibrary() {
       </div>
 
       {/* Filters */}
-      {libraryActiveTab === "devices" && (
+      {!stockTab && libraryActiveTab === "devices" && (
       <div className="px-2 pb-2 border-b border-[var(--color-border)]">
         <div className="flex gap-1.5">
           <div className={`flex-1 min-w-0 flex items-center rounded border transition-colors ${
@@ -1491,7 +1505,7 @@ export default function DeviceLibrary() {
       )}
       <ImportDevicesDialog open={showImportDialog} onClose={() => setShowImportDialog(false)} />
 
-      {libraryActiveTab === "owned" ? (
+      {stockTab?<StockroomPicker query={query}/>:libraryActiveTab === "owned" ? (
         <OwnedGearTab query={query} />
       ) : (
       <div className="flex-1 overflow-y-auto p-2 space-y-2">

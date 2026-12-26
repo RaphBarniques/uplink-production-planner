@@ -22,7 +22,7 @@ jobs:
           cache: npm
       - run: npm ci --legacy-peer-deps
       - run: npm run generate-fallback -- --skip-types
-      - run: npm test -- src/__tests__/production.test.ts src/__tests__/logistics.test.ts src/__tests__/projectReuse.test.ts src/__tests__/projectSync.test.ts src/__tests__/productionDocuments.test.ts src/__tests__/workspaceBackup.test.ts
+      - run: npm test -- src/__tests__/production.test.ts src/__tests__/logistics.test.ts src/__tests__/stockroomPlanning.test.ts src/__tests__/deviceEditorApply.test.ts src/__tests__/projectReuse.test.ts src/__tests__/projectSync.test.ts src/__tests__/productionDocuments.test.ts src/__tests__/workspaceBackup.test.ts
       - run: node --test server/project-api.test.mjs server/selfhost.test.mjs
       - run: npm run build
         env:

@@ -9,13 +9,13 @@ export const DOCUMENT_TYPES = {
 } as const;
 export type DocumentType = keyof typeof DOCUMENT_TYPES;
 export interface DocumentOptions {
-  type:DocumentType; source:string; area:string; container:string; remaining:boolean; includeNotes:boolean; includeSources:boolean;
+  type:DocumentType; source:string; area:string; container:string; remaining:boolean; includeNotes:boolean; includeSources:boolean; packingByBox?:boolean;
 }
 export const defaultDocumentOptions:DocumentOptions={type:"manifest",source:"all",area:"all",container:"all",remaining:true,includeNotes:false,includeSources:true};
 export interface DocumentLine {cells:string[];quantity:number}
 export interface DocumentSection {key:string;title:string;description?:string;lines:DocumentLine[];label?:boolean}
 export interface ProductionDocument {title:string;project:string;metadata:string[];scope:string;notice:string;columns:{label:string;width:number}[];sections:DocumentSection[];checklist:boolean;pagePerSection:boolean}
-export const isBoxDocument=(type:DocumentType)=>["teardown","return","contents","labels"].includes(type);
+export const isBoxDocument=(type:DocumentType,packingByBox=false)=>["teardown","return","contents","labels"].includes(type)||(type==="packing"&&packingByBox);
 const column=(label:string,width:number)=>({label,width});
 const join=(...parts:(string|undefined)[])=>parts.filter(Boolean).join(" · ");
 const notes=(r:ProductionRow,include:boolean)=>include?r.notes:"";
@@ -35,7 +35,7 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
   const sourceCell=(r:ProductionRow)=>includeSources?[sourceName(r.sourceId)]:[];
   const noteCell=(r:ProductionRow)=>includeNotes?[notes(r,true)]:[];
   const noteColumn=includeNotes?[column("Notes",22)]:[];
-  const scope=join(type==="labels"?"":source!=="all"?(includeSources?"Source: "+sourceName(source):"Source filter applied"):"",type==="labels"?"":area!=="all"?"Area: "+(area||"No area"):"",isBoxDocument(type)&&container!=="all"?"Container: "+(log.containers.find(c=>c.id===container)?.name??(container==="verify"?"Verify partial quantities":"Unassigned container")):"");
+  const scope=join(type==="labels"?"":source!=="all"?(includeSources?"Source: "+sourceName(source):"Source filter applied"):"",type==="labels"?"":area!=="all"?"Area: "+(area||"No area"):"",isBoxDocument(type,options.packingByBox)&&container!=="all"?"Container: "+(log.containers.find(c=>c.id===container)?.name??(container==="verify"?"Verify partial quantities":"Unassigned container")):"");
   const doc:ProductionDocument={title:DOCUMENT_TYPES[type],project,metadata:[titleBlock.showName? "Event: "+titleBlock.showName:"",titleBlock.venue?"Venue: "+titleBlock.venue:"",titleBlock.date?"Event date: "+titleBlock.date:"",titleBlock.revision?"Revision: "+titleBlock.revision:"","Snapshot: "+generatedAt].filter(Boolean),scope,notice:"",columns:[],sections:[],checklist:false,pagePerSection:false};
   if(type==="labels"){
     doc.pagePerSection=true;
@@ -52,14 +52,14 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
     doc.notice=cableOnly?"Physical cable and power requirements, including standalone entries. Estimated lengths are marked; confirm lengths before packing.":"Planned equipment and cable requirements, including standalone items. Excluded rows are omitted.";
     return doc;
   }
-  if(type==="packing"||type==="setup"){
+  if((type==="packing"&&!options.packingByBox)||type==="setup"){
     const stage:ProductionStage=type;
     doc.checklist=true;
     doc.columns=[column("Done",7),column("Item / connection",35),column(remaining?"Remaining":"Required",12),...(remaining?[]:[column("Done qty",10)]),column("Area",17),...visibleSource,...noteColumn];
     const eligible=scoped.filter(r=>appliesToStage(r,data,stage)&&(!remaining||stageQuantity(r,stage)>stageProgress(r,stage)));
     doc.sections=groupBy(eligible,r=>stage==="packing"&&includeSources?r.sourceId:r.location,r=>stage==="packing"&&includeSources?sourceName(r.sourceId):r.location||"No area",r=>{
       const required=stageQuantity(r,stage),done=stageProgress(r,stage),qty=remaining?required-done:required;
-      return {quantity:qty,cells:[!remaining&&required===done?"[x]":"[ ]",join(rowName(r),r.detail),String(qty),...(remaining?[]:[String(done)]),r.location||"No area",...sourceCell(r),...noteCell(r)]};
+      return {quantity:qty,cells:[!remaining&&required===done?"[x]":"[ ]",join(rowName(r),r.detail,stage==="packing"?rowAllocations(r,log).map(p=>[p.storage?"Collect: "+p.storage:"",p.containerId?"Pack: "+(log.containers.find(c=>c.id===p.containerId)?.name??""):""].filter(Boolean).join(" · ")).filter(Boolean).join("; "):""),String(qty),...(remaining?[]:[String(done)]),r.location||"No area",...sourceCell(r),...noteCell(r)]};
     });
     doc.notice=(remaining?"Remaining quantities only.":"All eligible quantities; existing progress shown.")+(stage==="packing"?" Venue-provided items are omitted.":" Use the connection schedule for detailed wiring.");
     return doc;
@@ -83,7 +83,7 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
       return {quantity:l.quantity,cells:[...(doc.checklist?["[ ]"]:[]),detail,String(l.quantity),r.location||"No area",join(includeSources?l.source:"",l.storage),...(includeNotes?[r.notes]:[])]};
     })
   }));
-  doc.notice=type==="contents"?"Full planned contents, independent of checklist progress. Unassigned and unknown destinations are separate.":type==="teardown"?"Only unpacked items are included. ":"Venue equipment and consumables are excluded. ";
+  doc.notice=type==="contents"?"Full planned contents, independent of checklist progress. Unassigned and unknown destinations are separate.":type==="teardown"?"Only unpacked items are included. ":type==="packing"?"Venue equipment is excluded. ":"Venue equipment and consumables are excluded. ";
   if(type!=="contents")doc.notice+=(remaining?"Remaining quantities only.":"All eligible quantities, regardless of prior completion.")+" Verify partial quantities before assigning a box; progress is tracked by item, not by box.";
   if(container!=="all"&&groups.some(g=>g.key==="verify")&&container!=="verify")doc.notice+=" There are ambiguous split quantities; print the separate Verify partial quantities sheet.";
   return doc;

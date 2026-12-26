@@ -31,6 +31,13 @@ describe("production documents",()=>{
     expect(filtered.sections).toEqual([]);
     expect(filtered.notice).toContain("print the separate Verify partial quantities sheet");
   });
+  it("offers packing by box in the same crew document and retains storage in the source view",()=>{
+    const notPacked=row({counts:{packing:0,setup:0,teardown:0,return:0}});
+    const byBox=doc("packing",[notPacked],{packingByBox:true});
+    expect(byBox.sections.map(s=>[s.title,s.lines[0].quantity])).toEqual([["Box A",4],["Box B",6]]);
+    expect(doc("packing",[notPacked],{packingByBox:true,container:"b"}).sections.map(s=>s.key)).toEqual(["b"]);
+    expect(JSON.stringify(doc("packing",[notPacked]))).toContain("Collect: Bin 1");
+  });
   it("prints all planned contents independently of progress and includes return storage",()=>{
     const d=doc("contents");
     expect(d.sections.map(s=>[s.title,s.lines[0].quantity])).toEqual([["Box A",4],["Box B",6]]);

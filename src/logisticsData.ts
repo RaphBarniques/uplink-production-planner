@@ -1,5 +1,6 @@
+import type { DeviceTemplate } from "./types";
 import type { ProductionCategory, ProductionRow } from "./productionData";
-export interface StockItem {id:string;name:string;category:ProductionCategory;quantity:number;length:string;owner:string;location:string;caseId:string;notes:string}
+export interface StockItem {template?:DeviceTemplate;cableKind?:string;id:string;name:string;category:ProductionCategory;quantity:number;length:string;owner:string;location:string;caseId:string;notes:string}
 export interface StockCase {id:string;name:string;location:string;notes:string}
 export interface Stockroom {version:1;items:StockItem[];cases:StockCase[]}
 export interface EventContainer {id:string;name:string;caseId:string;destination:string;notes:string}
@@ -28,7 +29,22 @@ export function setAllocations(log:Logistics,row:ProductionRow,parts:Allocation[
   return {...updated,allocations:{...updated.allocations,[row.id]:{signature:row.signature,parts:rowAllocations(row,updated)}}};
 }
 const norm=(s:string)=>s.trim().toLowerCase().replace(/\s+/g," ");
+// Explicit units only; estimates and bare numbers are never automatically matched.
+export function lengthMm(s:string):number|null{
+  const m=s.trim().toLowerCase().replace(",",".").match(/^(\d+(?:\.\d+)?)\s*(mm|cm|m|ft|feet|foot|in|inch|inches|['"])$/);
+  if(!m)return null;
+  const factor:Record<string,number>={mm:1,cm:10,m:1000,ft:304.8,feet:304.8,foot:304.8,"'":304.8,in:25.4,inch:25.4,inches:25.4,'"':25.4};
+  const n=Number(m[1])*factor[m[2]];return n>0&&Number.isFinite(n)?Math.round(n*1000)/1000:null;
+}
+export function identityStockMatches(row:ProductionRow,stock:Stockroom):StockItem[]{
+  if(row.stockroomItemId)return stock.items.filter(i=>i.id===row.stockroomItemId);
+  if(row.templateId)return stock.items.filter(i=>i.template?.id===row.templateId&&i.category===row.category);
+  const len=lengthMm(row.length);
+  return row.cableKind&&len!==null?stock.items.filter(i=>i.category===row.category&&i.cableKind===row.cableKind&&lengthMm(i.length)===len):[];
+}
+/** Name matches are only suggestions for manual review. */
 export function matchingStock(row:ProductionRow,stock:Stockroom):StockItem[]{
+  const exact=identityStockMatches(row,stock);if(exact.length)return exact;
   return stock.items.filter(i=>norm(i.name)===norm(row.name)&&i.category===row.category&&norm(i.length)===norm(row.length));
 }
 export interface PackingLine {name:string;length:string;quantity:number;source:string;storage:string;detail:string;notes:string;rowId:string}

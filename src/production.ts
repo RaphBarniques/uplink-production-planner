@@ -19,7 +19,7 @@ export function productionRows(doc: Doc, data: ProductionData, naming: CableNami
     if (d.isCableAccessory && d.integratedWithCable) continue;
     raw.push({
       id: "device:" + node.id, name: d.label, category: d.deviceType === "adapter" ? "Adapter" : d.isCableAccessory ? "Accessory" : "Equipment",
-      quantity: 1, length: "", location: getRoomLabel(doc.nodes, node.parentId), notes: d.note ?? "",
+      quantity: 1, templateId:d.templateId, stockroomItemId:d.stockroomItemId, length: "", location: getRoomLabel(doc.nodes, node.parentId), notes: d.note ?? "",
       detail: [d.model ?? "", d.isSpare ? "Spare" : "", d.serialNumber ? "S/N " + d.serialNumber : "", d.powerDrawW ? d.powerDrawW + " W" : ""].filter(Boolean).join(" · "),
       signature: JSON.stringify([d.templateId, d.model ?? d.label, d.serialNumber, d.deviceType]),
       defaultSource: d.isVenueProvided ? data.sources.find(s => s.type === "venue")?.id : undefined,
@@ -43,7 +43,7 @@ export function productionRows(doc: Doc, data: ProductionData, naming: CableNami
     const power = edge.data?.signalType === "power" || edge.data?.signalType?.startsWith("power-");
     raw.push({
       id: "cable:" + identity + ":" + (c.segIndex ?? "run"), name: c.cableType, category: power ? "Power" : "Cable", quantity: 1,
-      length: c.cableLength, estimatedLength: c.computedLength, location: c.sourceRoom === c.targetRoom ? c.sourceRoom : [c.sourceRoom,c.targetRoom].filter(Boolean).join(" → "),
+      cableKind:c.cableType, length: c.cableLength, estimatedLength: c.computedLength, location: c.sourceRoom === c.targetRoom ? c.sourceRoom : [c.sourceRoom,c.targetRoom].filter(Boolean).join(" → "),
       notes: c.notes, detail: c.cableId + " · " + c.sourceDevice + " / " + c.sourcePort + " → " + c.targetDevice + " / " + c.targetPort,
       signature: JSON.stringify([edge.source, edge.sourceHandle, partner?.target ?? edge.target, partner?.targetHandle ?? edge.targetHandle, c.segIndex, c.segIndex === undefined ? "" : [c.sourceDevice,c.sourcePort,c.targetDevice,c.targetPort], c.cableType,c.cableLength]),
       cable: c,

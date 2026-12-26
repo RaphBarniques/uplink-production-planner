@@ -1,5 +1,7 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
+import { loadStockroom } from "../stockroomApi";
+import { schematicStockItems, stockTemplate } from "../stockroomPlanning";
 import type { DeviceTemplate } from "../types";
 import { useSchematicStore, GRID_SIZE } from "../store";
 import { scoreTemplate } from "../templateSearch";
@@ -52,8 +54,12 @@ export default function QuickAddDevice({
   const favoriteTemplates = useSchematicStore((s) => s.favoriteTemplates);
 
   const [templates, setTemplates] = useState(getBundledTemplates);
+  const [stockTemplates,setStockTemplates]=useState<DeviceTemplate[]>([]);
+  const [stockOnly,setStockOnly]=useState(false);
+  const [stockError,setStockError]=useState("");
+  useEffect(()=>{if(stockOnly)loadStockroom().then(r=>setStockTemplates(schematicStockItems(r.document).map(stockTemplate))).catch(e=>setStockError(e.message));},[stockOnly]);
   const favoriteSet = useMemo(() => new Set(favoriteTemplates), [favoriteTemplates]);
-  const allTemplates = useMemo(() => [...templates, ...customTemplates], [templates, customTemplates]);
+  const allTemplates = useMemo(() => stockOnly?stockTemplates:[...templates, ...customTemplates], [templates, customTemplates,stockOnly,stockTemplates]);
 
   useEffect(() => {
     fetchTemplates().then(setTemplates).catch(() => {});
@@ -108,7 +114,7 @@ export default function QuickAddDevice({
     });
 
     // Hide special items when filters are active (they aren't devices)
-    const specialItems: { item: ResultItem; score: number }[] = hasFilter
+    const specialItems: { item: ResultItem; score: number }[] = hasFilter||stockOnly
       ? []
       : SPECIAL_ITEMS.map((s) => ({
           item: { type: "special" as const, item: s.item, label: s.label, subtitle: s.subtitle },
@@ -139,7 +145,7 @@ export default function QuickAddDevice({
       .sort((a, b) => b.score - a.score)
       .map((r) => r.item)
       .slice(0, MAX_RESULTS);
-  }, [allTemplates, selectedCategories, selectedBrands, query, favoriteSet, hasFilter]);
+  }, [allTemplates, selectedCategories, selectedBrands, query, favoriteSet, hasFilter,stockOnly]);
 
   // Reset selection when results change
   /* eslint-disable react-hooks/set-state-in-effect -- resetting derived state */
@@ -244,6 +250,8 @@ export default function QuickAddDevice({
         className="absolute bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-2xl w-72 flex flex-col overflow-hidden"
         style={{ left: "50%", top: "30%", transform: "translateX(-50%)" }}
       >
+        <div className="flex gap-2 px-2 pt-2 text-xs"><button aria-pressed={!stockOnly} onClick={()=>{setStockOnly(false);setSelectedCategories(new Set());setSelectedBrands(new Set());}}>Device library</button><button aria-pressed={stockOnly} onClick={()=>{setStockOnly(true);setSelectedCategories(new Set());setSelectedBrands(new Set());}}>Stockroom</button></div>
+        {stockOnly&&stockError&&<p className="px-2 text-xs text-red-500">{stockError}</p>}
         <div className="px-2 pt-2 pb-1.5">
           <input
             ref={inputRef}
@@ -251,7 +259,7 @@ export default function QuickAddDevice({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Add device, note, room..."
+            placeholder={stockOnly?"Search owned equipment...":"Add device, note, room..."}
             className="w-full bg-[var(--color-surface)] border border-[var(--color-border)] rounded px-2.5 py-1.5 text-xs text-[var(--color-text-heading)] outline-none focus:border-blue-500 placeholder:text-[var(--color-text-muted)]"
           />
         </div>
@@ -338,7 +346,7 @@ export default function QuickAddDevice({
           )}
         </div>
         <div ref={listRef} className="max-h-64 overflow-y-auto">
-          {results.length === 0 && (query || hasFilter) && (
+          {results.length === 0 && (query || hasFilter || stockOnly) && (
             <div className="text-xs text-[var(--color-text-muted)] text-center py-4">
               No matching devices
             </div>
@@ -373,7 +381,7 @@ export default function QuickAddDevice({
             const isFav = favoriteSet.has(template.id ?? template.deviceType);
             return (
               <div
-                key={template.id ?? template.deviceType}
+                key={template.stockroomItemId??template.id??template.deviceType}
                 onMouseDown={() => selectResult(result)}
                 onMouseEnter={() => setSelectedIndex(i)}
                 className={`flex items-center gap-2 px-3 py-1.5 cursor-pointer transition-colors ${
