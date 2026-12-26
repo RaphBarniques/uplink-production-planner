@@ -18,9 +18,9 @@ async function readDocument(request) {
   const doc=body?.document;
   if(!doc || !Number.isInteger(doc.version) || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges) || typeof doc.name!=="string" || !doc.name.trim() || doc.name.length>250)
     throw Object.assign(new Error("Invalid schematic. A name, version, nodes and edges are required."),{status:400});
-  return {doc,revision:body.revision};
+  return {doc,revision:body.revision,kind:body.kind};
 }
-const META = "id, name, revision, updated_at AS updatedAt";
+const META = "id, name, revision, updated_at AS updatedAt, kind";
 export async function projectApi(request,db,owner) {
   const url=new URL(request.url);
   if(!owner)return fail("Sign in to access shared projects.",401);
@@ -40,25 +40,35 @@ export async function projectApi(request,db,owner) {
       return reply({projects:result.results});
     }
     if(method==="GET"&&id){
+      // A polling client only needs the document if the revision changed.
+      const since=url.searchParams.get("since");
+      if(since!==null){
+        const meta=await db.prepare("SELECT "+META+" FROM shared_projects WHERE owner_id=? AND id=?").bind(owner,id).first();
+        if(!meta)return fail("Project not found.",404);
+        if(String(meta.revision)===since)return reply({...meta,unchanged:true});
+      }
       const row=await db.prepare("SELECT "+META+", document FROM shared_projects WHERE owner_id=? AND id=?").bind(owner,id).first();
       if(!row)return fail("Project not found.",404);
       return reply({...row,document:JSON.parse(row.document)});
     }
     if(method==="POST"&&!id){
-      const {doc}=await readDocument(request);const projectId=crypto.randomUUID(),updatedAt=new Date().toISOString(),name=doc.name.trim();
-      await db.prepare("INSERT INTO shared_projects (id,owner_id,name,revision,document,updated_at) VALUES (?,?,?,1,?,?)").bind(projectId,owner,name,JSON.stringify(doc),updatedAt).run();
-      return reply({id:projectId,name,revision:1,updatedAt},201);
+      const {doc,kind:requestedKind}=await readDocument(request);const kind=requestedKind??"project";
+      if(kind!=="project"&&kind!=="template")return fail("Invalid project kind.",400);
+      const projectId=crypto.randomUUID(),updatedAt=new Date().toISOString(),name=doc.name.trim();
+      await db.prepare("INSERT INTO shared_projects (id,owner_id,name,revision,document,updated_at,kind) VALUES (?,?,?,1,?,?,?)").bind(projectId,owner,name,JSON.stringify(doc),updatedAt,kind).run();
+      return reply({id:projectId,name,revision:1,updatedAt,kind},201);
     }
     if(method==="PUT"&&id){
       const {doc,revision}=await readDocument(request);
       if(!Number.isInteger(revision)||revision<1)return fail("A valid base revision is required.",400);
       const updatedAt=new Date().toISOString(),name=doc.name.trim();
-      const result=await db.prepare("UPDATE shared_projects SET name=?,document=?,updated_at=?,revision=revision+1 WHERE owner_id=? AND id=? AND revision=?").bind(name,JSON.stringify(doc),updatedAt,owner,id,revision).run();
+      const result=await db.prepare("UPDATE shared_projects SET name=?,document=?,updated_at=?,revision=revision+1 WHERE owner_id=? AND id=? AND revision=? AND kind='project'").bind(name,JSON.stringify(doc),updatedAt,owner,id,revision).run();
       if(result.meta.changes!==1){
         const current=await db.prepare("SELECT "+META+" FROM shared_projects WHERE owner_id=? AND id=?").bind(owner,id).first();
+        if(current?.kind==="template")return fail("Templates are snapshots. Create a project from the template to edit it.",409);
         return current?reply({error:"A newer revision exists. Open the latest version or save your local changes as a separate project.",current},409):fail("Project not found.",404);
       }
-      return reply({id,name,revision:revision+1,updatedAt});
+      return reply({id,name,revision:revision+1,updatedAt,kind:"project"});
     }
     return fail("Method not allowed.",405);
   } catch(error) {

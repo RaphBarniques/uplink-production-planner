@@ -5,7 +5,8 @@ let sync:typeof import("../projectSync");
 let remote:{id:string;revision:number;name:string;updatedAt:string;document:SchematicFile};
 let offline=false;
 let puts=0;
-const id="12345678-1234-1234-1234-123456789012";
+let id="12345678-1234-1234-1234-123456789012";
+let serial=0;
 beforeAll(async()=>{
   const values=new Map<string,string>();
   vi.stubGlobal("localStorage",{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v),removeItem:(k:string)=>values.delete(k)});
@@ -14,6 +15,7 @@ beforeAll(async()=>{
   sync=await import("../projectSync");
 });
 beforeEach(()=>{
+  id="12345678-1234-1234-1234-"+String(++serial).padStart(12,"0");
   s.getState().newSchematic();s.getState().setSchematicName("Event");
   const doc=s.getState().exportToJSON();
   remote={id,revision:1,name:"Event",updatedAt:"2026-12-25T00:00:00Z",document:structuredClone(doc)};
@@ -22,6 +24,7 @@ beforeEach(()=>{
   vi.stubGlobal("fetch",async(_url:string,options:RequestInit)=>{
     if(offline)throw new Error("offline");
     if(options.method==="PUT"){puts++;const b=JSON.parse(String(options.body));if(b.revision!==remote.revision)return Response.json({error:"Conflict",current:remote},{status:409});remote={...remote,revision:remote.revision+1,document:b.document,name:b.document.name};}
+    if(options.method!=="PUT"&&_url.endsWith("?since="+remote.revision))return Response.json({id:remote.id,revision:remote.revision,name:remote.name,updatedAt:remote.updatedAt,unchanged:true});
     return Response.json(remote);
   });
 });
@@ -50,6 +53,20 @@ describe("shared sync",()=>{
     expect(s.getState().loadFromLocalStorage()).toBe(true);
     expect(s.getState().sharedProject?.fingerprint).toBe(hash);
     expect(sync.fingerprint(s.getState().exportToJSON())).toBe(hash);
+  });
+  it("merges independent checklist edits using a confirmed baseline",async()=>{
+    const data=s.getState().production;
+    s.getState().setProduction({...data,manualItems:[{id:"a",name:"HDMI",quantity:5,category:"Cable",length:"5 m",location:"Booth",notes:""},{id:"b",name:"SDI",quantity:4,category:"Cable",length:"10 m",location:"Booth",notes:""}]});
+    remote.document=structuredClone(s.getState().exportToJSON());
+    s.getState().setSharedProject({...remote,fingerprint:sync.fingerprint(remote.document)});
+    expect(await sync.syncNow()).toBe(true);
+    const p=s.getState().production;
+    s.getState().setProduction({...p,assignments:{"manual:a":{sourceId:"company",excluded:false,signature:JSON.stringify(["HDMI","Cable","5 m"]),counts:{packing:3}}}});
+    remote={...remote,revision:2,document:{...remote.document,production:{...remote.document.production!,assignments:{"manual:b":{sourceId:"company",excluded:false,signature:JSON.stringify(["SDI","Cable","10 m"]),counts:{packing:2}}}}}};
+    expect(await sync.syncNow()).toBe(true);expect(puts).toBe(1);
+    expect(remote.document.production!.assignments["manual:a"].counts?.packing).toBe(3);
+    expect(remote.document.production!.assignments["manual:b"].counts?.packing).toBe(2);
+    expect(s.getState().production.assignments["manual:b"].counts?.packing).toBe(2);
   });
   it("reconciles a committed upload whose response was lost",async()=>{
     s.getState().setSchematicName("Saved already");remote={...remote,revision:2,document:structuredClone(s.getState().exportToJSON())};

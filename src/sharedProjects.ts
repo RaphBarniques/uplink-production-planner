@@ -1,5 +1,6 @@
 import type { SchematicFile } from "./types";
-export interface SharedProjectMeta { id: string; name: string; revision: number; updatedAt: string }
+export type ProjectKind="project"|"template";
+export interface SharedProjectMeta { kind?: ProjectKind; id: string; name: string; revision: number; updatedAt: string }
 export interface SharedProjectLink { id: string; revision: number; updatedAt: string; fingerprint?: string }
 export interface SharedProject extends SharedProjectMeta { document: SchematicFile }
 export function normalizeSharedProjectLink(value: unknown): SharedProjectLink|null {
@@ -24,5 +25,6 @@ async function request<T>(path:string,options?:RequestInit):Promise<T>{
 }
 export const listSharedProjects=()=>request<{projects:SharedProjectMeta[]}>("");
 export const readSharedProject=(id:string)=>request<SharedProject>("/"+encodeURIComponent(id));
-export const createSharedProject=(document:SchematicFile)=>request<SharedProjectMeta>("",{method:"POST",body:JSON.stringify({document})});
+export const createSharedProject=(document:SchematicFile,kind:ProjectKind="project")=>request<SharedProjectMeta>("",{method:"POST",body:JSON.stringify({document,kind})});
+export const readSharedProjectIfChanged=(id:string,revision:number)=>request<SharedProject|(SharedProjectMeta&{unchanged:true})>("/"+encodeURIComponent(id)+"?since="+revision);
 export const updateSharedProject=(link:SharedProjectLink,document:SchematicFile)=>request<SharedProjectMeta>("/"+encodeURIComponent(link.id),{method:"PUT",body:JSON.stringify({revision:link.revision,document})});

@@ -11,7 +11,7 @@ export function useProjectSync(active:boolean,onOpened:()=>void) {
   const [error,setError]=useState("");
   const refresh=async()=>{
     setLoading(true);setError("");
-    try{setProjects((await listSharedProjects()).projects);}
+    try{setProjects((await listSharedProjects()).projects.filter(p=>p.kind!=="template"));}
     catch(e){setError(e instanceof Error?e.message:"Could not load projects.");}
     finally{setLoading(false);}
   };

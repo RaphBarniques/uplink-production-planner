@@ -57,3 +57,23 @@ test("stockroom persists independently of projects and uses owner-scoped optimis
     assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:2,document:doc},{origin:"https://other.test"})).status,403);
   }finally{db.close();}
 });
+
+test("templates are private immutable snapshots, and polling skips unchanged documents",async()=>{
+  const db=openProjectDb(":memory:");
+  try{
+    const result=await request(db,"POST","","owner-a",{document:doc,kind:"template"});
+    assert.equal(result.status,201);const template=await result.json();
+    assert.equal(template.kind,"template");
+    assert.equal((await request(db,"GET","/"+template.id,"owner-b")).status,404);
+    assert.equal((await request(db,"PUT","/"+template.id,"owner-a",{document:{...doc,name:"Overwrite"},revision:1})).status,409);
+    const unchanged=await (await request(db,"GET","/"+template.id+"?since=1")).json();
+    assert.equal(unchanged.unchanged,true);assert.equal(unchanged.document,undefined);
+    const full=await (await request(db,"GET","/"+template.id+"?since=0")).json();
+    assert.deepEqual(full.document,doc);
+    const project=await (await request(db,"POST","","owner-a",{document:{...doc,name:"New event"}})).json();
+    assert.equal(project.kind,"project");assert.notEqual(project.id,template.id);
+    const projects=(await (await request(db,"GET")).json()).projects;
+    assert.equal(projects.length,2);
+    assert.deepEqual(new Set(projects.map(x=>x.kind)),new Set(["project","template"]));
+  }finally{db.close();}
+});

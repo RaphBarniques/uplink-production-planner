@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { useSchematicStore } from "./store";
-import { createSharedProject, readSharedProject, updateSharedProject, SharedProjectError, type SharedProjectMeta, type SharedProjectLink } from "./sharedProjects";
+import { createSharedProject, readSharedProject, readSharedProjectIfChanged, updateSharedProject, SharedProjectError, type SharedProjectMeta, type SharedProjectLink } from "./sharedProjects";
+import { getBaseline, rememberBaseline } from "./projectBaseline";
+import { mergeChecklistEdits } from "./syncMerge";
 import type { SchematicFile } from "./types";
 
 // Stable, compact fingerprint of the document, excluding render-only node fields.
@@ -29,7 +31,7 @@ let pending:Promise<boolean>|null=null;
 let started=false;
 function snapshot(){const s=store.getState(),doc=s.exportToJSON();return {doc,hash:fingerprint(doc),seq:s.docSeq,link:s.sharedProject};}
 function sameIdentity(s:ReturnType<typeof snapshot>){const c=store.getState();return c.docSeq===s.seq&&c.sharedProject?.id===s.link?.id&&c.sharedProject?.revision===s.link?.revision;}
-function attach(meta:SharedProjectMeta,hash:string){store.getState().setSharedProject({id:meta.id,revision:meta.revision,updatedAt:meta.updatedAt,fingerprint:hash});}
+function attach(meta:SharedProjectMeta,hash:string,doc=store.getState().exportToJSON()){rememberBaseline(meta.id,meta.revision,hash,doc);store.getState().setSharedProject({id:meta.id,revision:meta.revision,updatedAt:meta.updatedAt,fingerprint:hash});}
 function load(project:Awaited<ReturnType<typeof readSharedProject>>){store.getState().importFromJSON(project.document);attach(project,fingerprint(store.getState().exportToJSON()));setStatus("saved");}
 function failure(e:unknown){
   if(e instanceof SharedProjectError&&e.status===409){setStatus("conflict",e.message,e.current??null);}
@@ -48,22 +50,43 @@ export function syncNow():Promise<boolean>{
     if(!navigator.onLine){setStatus("offline","Offline · changes stay on this device.");return false;}
     // Read remote revision first, including for clean projects. Compare the current
     // local snapshot again after the request so edits during the request are safe.
-    const remote=await readSharedProject(s.link.id);
+    const remote=s.link.fingerprint?await readSharedProjectIfChanged(s.link.id,s.link.revision):await readSharedProject(s.link.id);
     if(!sameIdentity(s))return false;
     const current=snapshot();
     const link=current.link!;
     // Equality also handles a save whose response was lost during navigation.
     // Legacy v0.5 links have no baseline; differing newer revisions conflict.
-    if(fingerprint(remote.document)===current.hash){if(link.revision!==remote.revision||link.fingerprint!==current.hash)attach(remote,current.hash);setStatus("saved");return true;}
+    if("unchanged" in remote){
+      if(link.fingerprint===current.hash){rememberBaseline(link.id,link.revision,current.hash,current.doc);setStatus("saved");return true;}
+    }else if(fingerprint(remote.document)===current.hash){
+      if(link.revision!==remote.revision||link.fingerprint!==current.hash)attach(remote,current.hash,current.doc);
+      else rememberBaseline(link.id,link.revision,current.hash,current.doc);
+      setStatus("saved");return true;
+    }
     const decision=syncDecision(link,current.hash,remote.revision);
-    if(decision==="conflict"){setStatus("conflict","Another device has saved a newer revision. Your edits are still here.",remote);return false;}
-    if(decision==="pull"){load(remote);return true;}
-    if(decision==="clean"){setStatus("saved");return true;}
+    if(decision==="conflict"&&!("unchanged" in remote)){
+      const base=await getBaseline(link.id,link.revision,link.fingerprint);
+      if(!sameIdentity(current)||snapshot().hash!==current.hash){setStatus("saving");return false;}
+      const merged=base?mergeChecklistEdits(base,current.doc,remote.document):null;
+      if(merged){
+        setStatus("saving");
+        const meta=await updateSharedProject({id:remote.id,revision:remote.revision,updatedAt:remote.updatedAt},merged);
+        // If edits arrived during the merge, keep the old baseline and retry
+        // rather than overwriting new local work with the merged snapshot.
+        if(!sameIdentity(current)||snapshot().hash!==current.hash)return false;
+        load({...meta,document:merged});
+        store.getState().addToast("Checklist changes from both devices synchronized.","success",3000);
+        return true;
+      }
+      setStatus("conflict","Another device has saved a newer revision. Your edits are still here.",remote);return false;
+    }
+    if(decision==="pull"&&!("unchanged" in remote)){load(remote);return true;}
+    if(decision==="clean"){rememberBaseline(link.id,link.revision,current.hash,current.doc);setStatus("saved");return true;}
     setStatus("saving");
     const meta=await updateSharedProject(link,current.doc);
     if(!sameIdentity(current))return false;
     // Record the snapshot that actually went over the wire, not later edits.
-    attach(meta,current.hash);
+    attach(meta,current.hash,current.doc);
     setStatus(fingerprint(store.getState().exportToJSON())===current.hash?"saved":"saving");
     return true;
   });
@@ -74,7 +97,7 @@ export function createSyncProject():Promise<boolean>{
     const s=snapshot();setStatus("saving");
     const meta=await createSharedProject(s.doc);
     if(!sameIdentity(s))return false;
-    attach(meta,s.hash);setStatus("saved");return true;
+    attach(meta,s.hash,s.doc);setStatus("saved");return true;
   });
 }
 export function downloadLocalBackup(doc=store.getState().exportToJSON()){
@@ -106,6 +129,7 @@ export async function openSyncProject(id:string):Promise<boolean>{
   return exclusive(async()=>{
     const s=snapshot();
     const remote=await readSharedProject(id);
+    if(remote.kind==="template"){setStatus("error","Create a project from this template using the project homepage.");return false;}
     if(!sameIdentity(s)||snapshot().hash!==s.hash){setStatus("error","The project changed while loading. Nothing was replaced.");return false;}
     load(remote);return true;
   });
