@@ -21,3 +21,5 @@ canvas-screenshot*.png
 .idea
 .claude
 CLAUDE.md
+
+.openai

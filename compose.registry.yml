@@ -1,0 +1,23 @@
+services:
+  planner:
+    image: ${UPLINK_IMAGE:?Set UPLINK_IMAGE to ghcr.io/OWNER/REPO:latest}
+    ports:
+      - "${UPLINK_BIND:-127.0.0.1}:${UPLINK_PORT:-8080}:8080"
+    environment:
+      UPLINK_USERNAME: ${UPLINK_USERNAME:-uplink}
+      UPLINK_PASSWORD: ${UPLINK_PASSWORD:?Set a unique password}
+      UPLINK_PUBLIC_ORIGIN: ${UPLINK_PUBLIC_ORIGIN:-}
+    volumes:
+      - uplink-projects:/data
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+volumes:
+  uplink-projects:

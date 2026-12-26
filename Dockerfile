@@ -1,4 +1,4 @@
-FROM node:24-bookworm AS builder
+FROM --platform=$BUILDPLATFORM node:24-bookworm AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY patches ./patches
