@@ -1059,7 +1059,7 @@ function StockroomPicker({query}:{query:string}){
   const refresh=()=>{setError("");loadStockroom().then(r=>setStock(r.document)).catch(e=>setError(e.message));};
   useEffect(refresh,[]);
   const items=stock?schematicStockItems(stock).filter(i=>[i.name,i.template?.label,i.owner,i.location].join(" ").toLowerCase().includes(query.toLowerCase())):[];
-  return <div className="flex-1 overflow-y-auto p-2 space-y-2"><div className="flex justify-between text-xs"><span>Drag owned equipment onto the schematic.</span><button onClick={refresh}>Refresh</button></div>{error&&<p className="text-xs text-red-500">{error}</p>}{items.map(i=><div key={i.id} draggable onDragStart={e=>onDragStart(e,stockTemplate(i))} className="rounded border border-[var(--color-border)] p-2 cursor-grab"><div className="text-xs font-semibold">{i.name}</div><div className="text-[10px] text-[var(--color-text-muted)]">{i.quantity} owned · {i.owner}{i.location?" · "+i.location:""}</div>{!i.template&&<div className="text-[10px]">Custom device (no predefined ports)</div>}</div>)}{stock&&!items.length&&<p className="text-xs">No Stockroom equipment matches.</p>}{!stock&&!error&&<p className="text-xs">Loading Stockroom…</p>}</div>;
+  return <div className="flex-1 overflow-y-auto p-2 space-y-2"><div className="flex justify-between text-xs"><span>Drag owned equipment onto the schematic.</span><button onClick={refresh}>Refresh</button></div>{error&&<p className="text-xs text-red-500">{error}</p>}{items.map(i=><div key={i.id} draggable onDragStart={e=>onDragStart(e,stockTemplate(i))} className="rounded border border-[var(--color-border)] p-2 cursor-grab"><div className="text-xs font-semibold">{i.name}</div><div className="text-[10px] text-[var(--color-text-muted)]">{i.quantity} owned · {i.owner}{i.location?" · "+i.location:""}</div>{!i.template&&<div className="text-[10px]">Custom device (no predefined ports)</div>}</div>)}{stock&&!items.length&&<p className="text-xs">{schematicStockItems(stock).length ? "No matching equipment." : "No placeable equipment in Stockroom."}</p>}{!stock&&!error&&<p className="text-xs">Loading Stockroom…</p>}<p className="text-[10px] text-[var(--color-text-muted)]">Cables are connections, not devices. Choose Stockroom cables in the Manifest.</p></div>;
 }
 
 export default function DeviceLibrary() {
@@ -1323,6 +1323,7 @@ export default function DeviceLibrary() {
       {(
         <div className="px-2 py-1.5 border-b border-[var(--color-border)] flex gap-1">
           <button
+            aria-pressed={!stockTab && libraryActiveTab === "devices"}
             onClick={() => {setStockTab(false);setLibraryActiveTab("devices");}}
             className={`flex-1 rounded px-2 py-1 text-[10px] transition-colors cursor-pointer ${
               !stockTab && libraryActiveTab === "devices"
@@ -1332,8 +1333,9 @@ export default function DeviceLibrary() {
           >
             Devices
           </button>
-          <button onClick={()=>setStockTab(true)} className={`flex-1 rounded px-2 py-1 text-[10px] cursor-pointer ${stockTab?"bg-blue-100 text-blue-700 font-semibold":"text-[var(--color-text-muted)]"}`}>Stockroom</button>
+          <button aria-pressed={stockTab} onClick={()=>setStockTab(true)} className={`flex-1 rounded px-2 py-1 text-[10px] cursor-pointer ${stockTab?"bg-blue-100 text-blue-700 font-semibold":"text-[var(--color-text-muted)]"}`}>Stockroom</button>
           {showOwnedGearPane&&<button
+            aria-pressed={!stockTab && libraryActiveTab === "owned"}
             onClick={() => {setStockTab(false);setLibraryActiveTab("owned");}}
             className={`flex-1 rounded px-2 py-1 text-[10px] transition-colors cursor-pointer ${
               !stockTab && libraryActiveTab === "owned"

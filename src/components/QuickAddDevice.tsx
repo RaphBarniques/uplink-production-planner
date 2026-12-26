@@ -56,8 +56,30 @@ export default function QuickAddDevice({
   const [templates, setTemplates] = useState(getBundledTemplates);
   const [stockTemplates,setStockTemplates]=useState<DeviceTemplate[]>([]);
   const [stockOnly,setStockOnly]=useState(false);
-  const [stockError,setStockError]=useState("");
-  useEffect(()=>{if(stockOnly)loadStockroom().then(r=>setStockTemplates(schematicStockItems(r.document).map(stockTemplate))).catch(e=>setStockError(e.message));},[stockOnly]);
+  const [stockError, setStockError] = useState("");
+  const [stockLoading, setStockLoading] = useState(false);
+  useEffect(() => {
+    if (!stockOnly) return;
+    let cancelled = false;
+    setStockLoading(true);
+    setStockError("");
+    loadStockroom()
+      .then(({ document }) => {
+        if (!cancelled) setStockTemplates(schematicStockItems(document).map(stockTemplate));
+      })
+      .catch((e) => { if (!cancelled) setStockError(e.message); })
+      .finally(() => { if (!cancelled) setStockLoading(false); });
+    return () => { cancelled = true; };
+  }, [stockOnly]);
+
+  const switchLibrary = (stock: boolean) => {
+    if (stock === stockOnly) return;
+    setStockOnly(stock);
+    setSelectedCategories(new Set());
+    setSelectedBrands(new Set());
+    setOpenPanel(null);
+    setSelectedIndex(0);
+  };
   const favoriteSet = useMemo(() => new Set(favoriteTemplates), [favoriteTemplates]);
   const allTemplates = useMemo(() => stockOnly?stockTemplates:[...templates, ...customTemplates], [templates, customTemplates,stockOnly,stockTemplates]);
 
@@ -237,7 +259,7 @@ export default function QuickAddDevice({
       setSelectedIndex((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (results[selectedIndex]) selectResult(results[selectedIndex]);
+      if ((!stockOnly || (!stockLoading && !stockError)) && results[selectedIndex]) selectResult(results[selectedIndex]);
     }
   };
 
@@ -250,8 +272,21 @@ export default function QuickAddDevice({
         className="absolute bg-[var(--color-bg)] border border-[var(--color-border)] rounded-lg shadow-2xl w-72 flex flex-col overflow-hidden"
         style={{ left: "50%", top: "30%", transform: "translateX(-50%)" }}
       >
-        <div className="flex gap-2 px-2 pt-2 text-xs"><button aria-pressed={!stockOnly} onClick={()=>{setStockOnly(false);setSelectedCategories(new Set());setSelectedBrands(new Set());}}>Device library</button><button aria-pressed={stockOnly} onClick={()=>{setStockOnly(true);setSelectedCategories(new Set());setSelectedBrands(new Set());}}>Stockroom</button></div>
-        {stockOnly&&stockError&&<p className="px-2 text-xs text-red-500">{stockError}</p>}
+        <div className="px-2 pt-2">
+          <div role="group" aria-label="Device source" className="flex rounded-md overflow-hidden border border-[var(--color-border)] bg-[var(--color-surface)]">
+            {[{ stock: false, label: "Device library" }, { stock: true, label: "Stockroom" }].map(({ stock, label }) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={stockOnly === stock}
+                onClick={() => switchLibrary(stock)}
+                className={`flex-1 min-w-0 px-2 py-2 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-blue-500 ${stockOnly === stock ? "bg-blue-600 text-white font-semibold" : "text-[var(--color-text)] hover:bg-[var(--color-surface-hover)]"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="px-2 pt-2 pb-1.5">
           <input
             ref={inputRef}
@@ -346,12 +381,16 @@ export default function QuickAddDevice({
           )}
         </div>
         <div ref={listRef} className="max-h-64 overflow-y-auto">
-          {results.length === 0 && (query || hasFilter || stockOnly) && (
-            <div className="text-xs text-[var(--color-text-muted)] text-center py-4">
-              No matching devices
+          {stockOnly && stockLoading ? (
+            <div role="status" className="text-xs text-[var(--color-text-muted)] text-center py-4">Loading Stockroom…</div>
+          ) : stockOnly && stockError ? (
+            <div role="alert" className="text-xs text-red-500 text-center p-4">Could not load Stockroom. {stockError}</div>
+          ) : results.length === 0 && (query || hasFilter || stockOnly) && (
+            <div className="text-xs text-[var(--color-text-muted)] text-center p-4">
+              {stockOnly && !stockTemplates.length ? "No placeable equipment in Stockroom" : "No matching devices"}
             </div>
           )}
-          {results.map((result, i) => {
+          {(!stockOnly || (!stockLoading && !stockError)) && results.map((result, i) => {
             if (result.type === "special") {
               return (
                 <div
@@ -399,6 +438,11 @@ export default function QuickAddDevice({
             );
           })}
         </div>
+        {stockOnly && (
+          <p className="px-3 py-2 border-t border-[var(--color-border)] text-[10px] text-[var(--color-text-muted)]">
+            Cables are connections, not devices. Choose Stockroom cables in the Manifest.
+          </p>
+        )}
         <div className="px-3 py-1.5 border-t border-[var(--color-border)] text-[9px] text-[var(--color-text-muted)] flex gap-3">
           <span><kbd className="font-mono">↑↓</kbd> navigate</span>
           <span><kbd className="font-mono">Enter</kbd> place</span>
