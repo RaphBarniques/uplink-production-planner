@@ -1,26 +1,41 @@
+import ProjectDetailsPanel from "./ProjectDetailsPanel";
 import SearchableLinkPicker from "./SearchableLinkPicker";
 import DocumentsPanel from "./DocumentsPanel";
 import PackingPanel from "./PackingPanel";
 import { emptyLogistics, rowAllocations, identityStockMatches, matchingStock, stockUsage, type Stockroom } from "../logisticsData";
 import SharedProjectsPanel, { SharedSyncBanner, useProjectSync } from "./SharedProjectsPanel";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSchematicStore, cableNamingOptions } from "../store";
 import { cableScheduleEditPatches } from "../cableScheduleEdit";
 import { bulkConnectionPatchTargets } from "../connectionMenu";
-import { checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, ISSUE_TYPES, type ProductionIssue, type ProductionIssueType, CATEGORIES, productionCsv, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
+import { checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, ISSUE_TYPES, type ProductionIssue, type ProductionIssueType, CATEGORIES, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
 import { loadStockroom } from "../stockroomApi";
 import { reconcileStock, linkStock, setRowBox, changeRowSource } from "../stockroomPlanning";
 import "./ProductionDialog.css";
 
 const STAGE_LABELS = {packing:"Packing",setup:"Setup / unpacking",teardown:"Teardown",return:"Return"};
-type Tab = "inventory" | "checklist" | "sources" | "issues" | "projects" | "packing" | "documents";
+type Tab = "project" | "inventory" | "checklist" | "packing" | "documents";
+type ProjectSection = "details" | "sources" | "issues" | "sync";
+// Existing editor menu shortcuts can still open their original section.
+type InitialTab = Tab | "sources" | "issues" | "projects";
+const TAB_LABELS:Record<Tab,string>={project:"Project",inventory:"Manifest",checklist:"Checklists",packing:"Packing plan",documents:"Documents"};
+const initialProjectSection=(tab:InitialTab):ProjectSection=>tab==="sources"?"sources":tab==="issues"?"issues":tab==="projects"?"sync":"details";
+const isProjectTab=(tab:InitialTab)=>["project","sources","issues","projects"].includes(tab);
+function ProjectSettingsSection({id,title,summary,open,onToggle,children}:{id:ProjectSection;title:string;summary?:string;open:boolean;onToggle:()=>void;children:ReactNode}){
+  return <section className="prod-project-section" id={"prod-project-"+id}>
+    <h2><button type="button" className="prod-project-section-toggle" aria-expanded={open} aria-controls={"prod-project-content-"+id} onClick={onToggle}>
+      <span>{title}{summary&&<small>{summary}</small>}</span><span aria-hidden="true" className="prod-project-chevron">{open?"▾":"▸"}</span>
+    </button></h2>
+    <div hidden={!open} id={"prod-project-content-"+id} className="prod-project-section-content">{open&&children}</div>
+  </section>;
+}
 type Grouping = "category" | "source" | "location";
 const DEFAULT_GROUPING: Record<ProductionStage, Grouping> = {packing:"source",setup:"location",teardown:"location",return:"source"};
 const blankManual = (): ManualProductionItem => ({id: "",name:"",category:"Accessory",quantity:1,length:"",location:"",notes:""});
 const newId = () => typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
 
-export default function ProductionDialog({onClose,initialTab = "inventory"}:{onClose:()=>void;initialTab?:Tab}) {
+export default function ProductionDialog({onClose,initialTab = "inventory"}:{onClose:()=>void;initialTab?:InitialTab}) {
   const nodes = useSchematicStore(s=>s.nodes);
   const edges = useSchematicStore(s=>s.edges);
   const pages = useSchematicStore(s=>s.pages);
@@ -31,8 +46,11 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const title = useSchematicStore(s=>s.schematicName);
   const titleBlock = useSchematicStore(s=>s.titleBlock);
   const setProduction = useSchematicStore(s=>s.setProduction);
-  const [tab,setTab] = useState<Tab>(initialTab);
-  const sync=useProjectSync(tab==="projects",()=>{setSearch("");setSourceFilter("all");setCategory("all");setSelected(new Set());setManual(null);setTab("checklist");});
+  const [tab,setTab] = useState<Tab>(()=>isProjectTab(initialTab)?"project":initialTab as Tab);
+  const [expanded,setExpanded]=useState<Set<ProjectSection>>(()=>new Set([initialProjectSection(initialTab)]));
+  const [projectFocus,setProjectFocus]=useState<{section:ProjectSection}|null>(()=>isProjectTab(initialTab)?{section:initialProjectSection(initialTab)}:null);
+  const mainRef=useRef<HTMLElement>(null);
+  const sync=useProjectSync(tab==="project"&&expanded.has("sync"),()=>{setSearch("");setSourceFilter("all");setCategory("all");setSelected(new Set());setManual(null);setTab("checklist");});
   const [stage,setStage] = useState<ProductionStage>("packing");
   const [search,setSearch] = useState("");
   const [sourceFilter,setSourceFilter] = useState("all");
@@ -56,7 +74,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const [stock,setStock]=useState<Stockroom|null>(null);
   const [stockError,setStockError]=useState("");
   useEffect(()=>{let current=true;loadStockroom().then(r=>{if(current){setStock(r.document);setStockError("");}}).catch(e=>{if(current)setStockError(e.message);});return()=>{current=false;};},[tab]);
-  useEffect(()=>{if(tab==="projects"||!stock||useSchematicStore.getState().production!==data)return;const next=reconcileStock(data,rows,stock);if(next!==data)setProduction(next);},[tab,stock,data,rows,setProduction]);
+  useEffect(()=>{if(tab==="project"||!stock||useSchematicStore.getState().production!==data)return;const next=reconcileStock(data,rows,stock);if(next!==data)setProduction(next);},[tab,stock,data,rows,setProduction]);
   const usage=useMemo(()=>stockUsage(rows,data.logistics??emptyLogistics()),[rows,data]);
   const [addStockId,setAddStockId]=useState("");
   const packingLabel=(r:ProductionRow)=>rowAllocations(r,data.logistics??emptyLogistics()).map(p=>p.quantity+" × "+(data.logistics?.containers.find(c=>c.id===p.containerId)?.name??"Unassigned box")+(p.storage?" · "+p.storage:"")).join("; ");
@@ -96,10 +114,10 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   })).filter(entry=>tab!=="checklist" || entry.checklist.length>0).sort((a,b)=>a.label.localeCompare(b.label));
   const selectedRows = displayRows.filter(r=>selected.has(r.id));
   const setCount=(rs:ProductionRow[],n:number)=>setProduction(setGroupProgress(useSchematicStore.getState().production,rs,stage,n));
-  const download=()=>{
-    const blob = new Blob(["\ufeff"+(tab==="issues"?issuesCsv(data):productionCsv(rows,data))],{type:"text/csv;charset=utf-8"});
+  const downloadIssues=()=>{
+    const blob = new Blob(["\ufeff"+issuesCsv(data)],{type:"text/csv;charset=utf-8"});
     const url = URL.createObjectURL(blob);
-    const a=document.createElement("a"); a.href=url;a.download=title+(tab==="issues"?" - Production issues.csv":" - Production inventory.csv"); a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const a=document.createElement("a"); a.href=url;a.download=title+" - Production issues.csv"; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const editLength=(r:ProductionRow,value:string)=>{
     if (!r.cable || value.trim()===r.length) return;
@@ -125,7 +143,19 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
     const assignments=old && old.type!==sourceType ? Object.fromEntries(Object.entries(data.assignments).map(([k,a])=>[k,a.sourceId===id?{...a,counts:{}}:a])) : data.assignments;
     setProduction({...data,assignments,sources:editingSource?data.sources.map(s=>s.id===id?{id,name,type:sourceType}:s):[...data.sources,{id,name,type:sourceType}]});setSourceName("");setEditingSource(null);
   };
-  const switchTab=(t:Tab)=>{setTab(t);setSelected(new Set());setManual(null);if(t==="issues")setIssueRowFilter(null);};
+  const switchTab=(t:Tab)=>{setTab(t);setSelected(new Set());setManual(null);setProjectFocus(null);if(t==="project")setIssueRowFilter(null);};
+  const openProjectSection=(section:ProjectSection)=>{
+    switchTab("project");
+    setExpanded(old=>new Set([...old,section]));
+    setProjectFocus({section});
+  };
+  const toggleSection=(section:ProjectSection)=>setExpanded(old=>{const next=new Set(old);if(next.has(section))next.delete(section);else next.add(section);return next;});
+  useEffect(()=>{if(mainRef.current)mainRef.current.scrollTop=0;},[tab]);
+  useEffect(()=>{
+    if(tab!=="project"||!projectFocus)return;
+    const frame=requestAnimationFrame(()=>document.getElementById("prod-project-"+projectFocus.section)?.scrollIntoView({block:"start"}));
+    return()=>cancelAnimationFrame(frame);
+  },[tab,projectFocus]);
   useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.stopImmediatePropagation();if(issueDraft)setIssueDraft(null);else onClose();}};window.addEventListener("keydown",handler,true);return()=>window.removeEventListener("keydown",handler,true);},[onClose,issueDraft]);
   const sourceSelect=(r:ProductionRow)=><select aria-label={"Source for "+r.name} value={r.sourceId} onChange={e=>setProduction(changeRowSource(data,r,e.target.value))}><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>;
   return createPortal(
@@ -133,15 +163,22 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
       <div className="prod-shell">
         <header className="prod-header">
           <div><div className="prod-eyebrow">PRODUCTION</div><h1>{title}</h1></div>
-          <div className="prod-head-actions"><button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Projects home</button>{tab==="issues"&&<button onClick={download}>Export CSV</button>}<button onClick={onClose} aria-label="Close production workspace">Close</button></div>
+          <div className="prod-head-actions"><button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Projects home</button><button onClick={onClose} aria-label="Close production workspace">Close</button></div>
         </header>
         <nav className="prod-tabs" aria-label="Production workspace">
-          {(["inventory","checklist","packing","documents","sources","issues","projects"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{t==="inventory"?"Manifest":t==="checklist"?"Checklists":t==="packing"?"Packing plan":t==="documents"?"Documents":t==="sources"?"Sources":t==="projects"?"Projects":<>Issues{openIssues.length>0&&<span className="prod-issue-badge">{openIssues.length}</span>}</>}</button>)}
+          {(["project","inventory","checklist","packing","documents"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{TAB_LABELS[t]}{t==="project"&&openIssues.length>0&&<span className="prod-issue-badge" aria-label={openIssues.length+" open issues"}>{openIssues.length}</span>}</button>)}
         </nav>
-        <main className="prod-main">
-        {tab!=="projects"&&<SharedSyncBanner sync={sync} onProjects={()=>switchTab("projects")}/>}
-        {tab==="projects"?<SharedProjectsPanel sync={sync} title={title}/>:tab==="documents"?<DocumentsPanel rows={rows} data={data} title={title} titleBlock={titleBlock}/>:tab==="packing"?<PackingPanel rows={rows} data={data} onChange={setProduction} onDocuments={()=>switchTab("documents")}/>:tab==="issues"?<>
-          <div className="prod-issue-heading"><div><h2>Equipment issues</h2><p className="prod-muted">{openIssues.length} open · {data.issues.length-openIssues.length} resolved</p></div><button onClick={()=>switchTab("checklist")}>Open checklists</button></div>
+        <main className="prod-main" ref={mainRef}>
+        {tab!=="project"&&<SharedSyncBanner sync={sync} onProjects={()=>openProjectSection("sync")}/>}
+        {tab==="project"?<div className="prod-project-settings">
+          <ProjectSettingsSection id="details" title="Project details" summary={[titleBlock.venue,titleBlock.date].filter(Boolean).join(" · ")||undefined} open={expanded.has("details")} onToggle={()=>toggleSection("details")}><ProjectDetailsPanel/></ProjectSettingsSection>
+          <ProjectSettingsSection id="sources" title="Equipment sources" summary={data.sources.length+" sources"} open={expanded.has("sources")} onToggle={()=>toggleSection("sources")}>
+          <p className="prod-muted">Companies, people and venues providing equipment for this project.</p>
+          <form className="prod-source-form" onSubmit={saveSource}><label>Name<input required value={sourceName} onChange={e=>setSourceName(e.target.value)} placeholder="e.g. Uplink"/></label><label>Type<select value={sourceType} onChange={e=>setSourceType(e.target.value as SourceType)}>{SOURCE_TYPES.map(t=><option key={t}>{t}</option>)}</select></label><button className="prod-primary" type="submit">{editingSource?"Save changes":"Add source"}</button>{editingSource&&<button type="button" onClick={()=>{setEditingSource(null);setSourceName("");}}>Cancel</button>}</form>
+          <div className="prod-source-list">{data.sources.map(s=><div className="prod-source-row" key={s.id}><div><strong>{s.name}</strong><small>{s.type} · {rows.filter(r=>r.sourceId===s.id).reduce((n,r)=>n+r.quantity,0)} items</small></div><button onClick={()=>{setEditingSource(s.id);setSourceName(s.name);setSourceType(s.type);}}>Edit</button><button onClick={()=>{if(rows.some(r=>r.sourceId===s.id)){window.alert("Reassign the equipment first.");return;}if(window.confirm("Delete "+s.name+"?"))setProduction({...data,sources:data.sources.filter(x=>x.id!==s.id)});}}>Remove</button></div>)}</div>
+          </ProjectSettingsSection>
+          <ProjectSettingsSection id="issues" title="Equipment issues" summary={openIssues.length+" open · "+(data.issues.length-openIssues.length)+" resolved"} open={expanded.has("issues")} onToggle={()=>toggleSection("issues")}>
+          <div className="prod-project-actions"><button onClick={()=>switchTab("checklist")}>Open checklists</button><button onClick={downloadIssues}>Export CSV</button></div>
           <div className="prod-toolbar prod-issue-filters">
             <select aria-label="Filter by issue status" value={issueStatus} onChange={e=>setIssueStatus(e.target.value as typeof issueStatus)}><option value="open">Open issues</option><option value="resolved">Resolved issues</option><option value="all">All issues</option></select>
             <select aria-label="Filter by phase" value={issuePhase} onChange={e=>setIssuePhase(e.target.value as typeof issuePhase)}><option value="all">All phases</option>{STAGES.map(s=><option value={s} key={s}>{STAGE_LABELS[s]}</option>)}</select>
@@ -155,11 +192,9 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
             <div className="prod-issue-card-actions"><button onClick={()=>editIssue(issue)}>Edit note</button><button className={issue.resolvedAt?"":"prod-primary"} onClick={()=>resolveIssue(issue)}>{issue.resolvedAt?"Reopen":"Resolve"}</button></div>
           </article>)}</div>}
           <p className="prod-muted prod-footnote">Reporting or resolving an issue does not change checklist quantities. Check items off separately when accounted for. Export CSV to save the issue log.</p>
-        </>:tab==="sources"?<>
-          <h2>Equipment sources</h2><p className="prod-muted">Manage the companies, people and venues providing equipment for this project.</p>
-          <form className="prod-source-form" onSubmit={saveSource}><label>Name<input required value={sourceName} onChange={e=>setSourceName(e.target.value)} placeholder="e.g. Uplink"/></label><label>Type<select value={sourceType} onChange={e=>setSourceType(e.target.value as SourceType)}>{SOURCE_TYPES.map(t=><option key={t}>{t}</option>)}</select></label><button className="prod-primary" type="submit">{editingSource?"Save changes":"Add source"}</button>{editingSource&&<button type="button" onClick={()=>{setEditingSource(null);setSourceName("");}}>Cancel</button>}</form>
-          <div className="prod-source-list">{data.sources.map(s=><div className="prod-source-row" key={s.id}><div><strong>{s.name}</strong><small>{s.type} · {rows.filter(r=>r.sourceId===s.id).reduce((n,r)=>n+r.quantity,0)} items</small></div><button onClick={()=>{setEditingSource(s.id);setSourceName(s.name);setSourceType(s.type);}}>Edit</button><button onClick={()=>{if(rows.some(r=>r.sourceId===s.id)){window.alert("Reassign the equipment first.");return;}if(window.confirm("Delete "+s.name+"?"))setProduction({...data,sources:data.sources.filter(x=>x.id!==s.id)});}}>Remove</button></div>)}</div>
-        </>:<>
+          </ProjectSettingsSection>
+          <ProjectSettingsSection id="sync" title="Synchronization" summary={sync.link?sync.message:"Local draft"} open={expanded.has("sync")} onToggle={()=>toggleSection("sync")}><SharedProjectsPanel sync={sync} title={title}/></ProjectSettingsSection>
+        </div>:tab==="documents"?<DocumentsPanel rows={rows} data={data} title={title} titleBlock={titleBlock}/>:tab==="packing"?<PackingPanel rows={rows} data={data} onChange={setProduction} onDocuments={()=>switchTab("documents")}/>:<>
           {tab==="inventory"?<div className="prod-metrics"><div><span>Required items</span><strong>{active.reduce((n,r)=>n+r.quantity,0)}</strong></div><div><span>Unassigned</span><strong>{active.filter(r=>!r.sourceId).reduce((n,r)=>n+r.quantity,0)}</strong></div><div><span>Manual items</span><strong>{data.manualItems.reduce((n,r)=>n+r.quantity,0)}</strong></div></div>:
           <div className="prod-progress">
             <nav className="prod-stage-tabs" aria-label="Checklist phase">{STAGES.map(s=>{
@@ -191,7 +226,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
             const r=items[0], {total:n,done:current}=summarizeChecklist(items,stage);
             const itemIds=new Set(items.map(x=>x.id));
             const flagged=openIssues.filter(issue=>issue.stage===stage&&issue.rowIds.some(id=>itemIds.has(id))).length;
-            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small>{[sourceLabel(r.sourceId),items.length===1?r.location:"",items.length===1?r.detail:items.length+" diagram / manual entries"].filter(Boolean).join(" · ")}</small>{items.length===1&&packingLabel(r)&&<small>{packingLabel(r)}</small>}{items.length===1&&r.notes&&<small className="prod-item-note">{r.notes}</small>}{items.length>1&&<details className="prod-check-details"><summary>Item details</summary><ul>{items.map(x=><li key={x.id}>{[x.location,x.detail,x.notes,packingLabel(x)].filter(Boolean).join(" · ")}</li>)}</ul></details>}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);switchTab("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
+            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small>{[sourceLabel(r.sourceId),items.length===1?r.location:"",items.length===1?r.detail:items.length+" diagram / manual entries"].filter(Boolean).join(" · ")}</small>{items.length===1&&packingLabel(r)&&<small>{packingLabel(r)}</small>}{items.length===1&&r.notes&&<small className="prod-item-note">{r.notes}</small>}{items.length>1&&<details className="prod-check-details"><summary>Item details</summary><ul>{items.map(x=><li key={x.id}>{[x.location,x.detail,x.notes,packingLabel(x)].filter(Boolean).join(" · ")}</li>)}</ul></details>}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);openProjectSection("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
           })}
           </section>)}
           <p className="prod-muted prod-footnote">Changes are saved to this project and synchronize when linked. Exclude logical signal paths that don't require a separate physical cable.</p>

@@ -151,7 +151,7 @@ export default function MenuBar() {
   const [activeMobilePanel, setActiveMobilePanel] = useState<string | null>(null);
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState(schematicName);
-  const [productionTab, setProductionTab] = useState<"inventory"|"checklist"|"sources"|"projects"|"packing"|"documents"|null>(null);
+  const [productionTab, setProductionTab] = useState<"inventory"|"checklist"|"project"|"projects"|"packing"|"documents"|null>(null);
   useEffect(() => { const open = () => setProductionTab("projects"); window.addEventListener("easyschematic:open-shared-projects", open); if(new URLSearchParams(location.search).get("production")==="1"){sessionStorage.setItem("easyschematic-mobile-dismissed","1");setProductionTab("checklist");} return () => window.removeEventListener("easyschematic:open-shared-projects", open); }, []);
   useEffect(() => { const open = () => setProductionTab("checklist"); window.addEventListener("easyschematic:open-production", open); return () => window.removeEventListener("easyschematic:open-production", open); }, []);
   const [reportsTab, setReportsTab] = useState<ReportsTab | null>(null);
@@ -688,12 +688,11 @@ export default function MenuBar() {
       { type: "item", label: "Title Block...", onClick: () => setShowTitleBlockDialog(true) },
     ],
     Production: [
-      { type: "item", label: "Shared Projects...", onClick: () => setProductionTab("projects") },
+      { type: "item", label: "Project Settings...", onClick: () => setProductionTab("project") },
       { type: "item", label: "Production Manifest...", onClick: () => setProductionTab("inventory") },
       { type: "item", label: "Packing & Return Checklists...", onClick: () => setProductionTab("checklist") },
       { type: "item", label: "Packing Plan...", onClick: () => setProductionTab("packing") },
       { type: "item", label: "Documents...", onClick: () => setProductionTab("documents") },
-      { type: "item", label: "Equipment Sources...", onClick: () => setProductionTab("sources") },
     ],
     Reports: [
       { type: "item", label: "Technical device / cable reports...", onClick: () => setReportsTab("cableSchedule") },

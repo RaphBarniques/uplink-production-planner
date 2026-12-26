@@ -34,6 +34,14 @@ describe("shared sync",()=>{
     expect(await sync.syncNow()).toBe(true);expect(remote.document.name).toBe("Edited");expect(s.getState().sharedProject?.revision).toBe(2);
     expect(await sync.syncNow()).toBe(true);expect(puts).toBe(1);
   });
+  it("synchronizes project event details without changing production rows",async()=>{
+    const prod=structuredClone(s.getState().production);
+    s.getState().setTitleBlock({...s.getState().titleBlock,venue:"Main Hall",date:"2027-01-15",showName:"Winter LAN",company:"Uplink"});
+    expect(await sync.syncNow()).toBe(true);
+    expect(remote.document.titleBlock).toMatchObject({venue:"Main Hall",date:"2027-01-15",showName:"Winter LAN",company:"Uplink"});
+    expect(remote.document.production).toEqual(prod);
+    expect(await sync.syncNow()).toBe(true);expect(puts).toBe(1);
+  });
   it("pulls newer revision when local snapshot is unchanged",async()=>{
     remote={...remote,revision:2,name:"Phone edit",document:{...remote.document,name:"Phone edit"}};
     expect(await sync.syncNow()).toBe(true);expect(s.getState().schematicName).toBe("Phone edit");expect(puts).toBe(0);

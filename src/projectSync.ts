@@ -152,7 +152,7 @@ export function startProjectSync(){
   const unsub=store.subscribe((s,p)=>{
     if(s.sharedProject!==p.sharedProject||s.docSeq!==p.docSeq){if(!s.sharedProject)setStatus("local");schedule();return;}
     // Store mutations are debounced, including inventory checklist and diagram edits.
-    if(s.sharedProject && (s.nodes!==p.nodes||s.edges!==p.edges||s.production!==p.production||s.schematicName!==p.schematicName||s.pages!==p.pages||s.ownedGear!==p.ownedGear||s.bundles!==p.bundles||s.roomDistances!==p.roomDistances||s.distanceSettings!==p.distanceSettings)){if(useSyncStatus.getState().status==="saved")setStatus("saving");schedule();}
+    if(s.sharedProject && (s.nodes!==p.nodes||s.edges!==p.edges||s.production!==p.production||s.schematicName!==p.schematicName||s.pages!==p.pages||s.ownedGear!==p.ownedGear||s.bundles!==p.bundles||s.roomDistances!==p.roomDistances||s.distanceSettings!==p.distanceSettings||s.titleBlock!==p.titleBlock||s.titleBlockLayout!==p.titleBlockLayout)){if(useSyncStatus.getState().status==="saved")setStatus("saving");schedule();}
   });
   const tick=()=>{if(!pending&&store.getState().sharedProject&&document.visibilityState==="visible")void syncNow();};
   const online=()=>tick();

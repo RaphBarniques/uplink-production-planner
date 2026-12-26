@@ -1,4 +1,4 @@
-# EasySchematic — Uplink production extension (v1.1.4)
+# EasySchematic — Uplink production extension (v1.1.5)
 
 Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
 
@@ -10,13 +10,13 @@ Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112
 
 ## Workflow
 1. Open or create a schematic normally. In the top menu, choose **Production → Production Inventory**.
-2. Open **Sources**; rename presets or add your actual company, lender, venue and rental provider.
+2. Open **Project → Equipment sources**; rename presets or add your actual company, lender, venue and rental provider.
 3. Assign the source in each row or use bulk selection. Venue-provided devices default to the venue source.
 4. Add standalone items (tools, extra cable, power accessories, batteries). Assign sources in the inventory list. Cable length edits update the native cable schedule; patch segment lengths are handled separately.
 5. Exclude any logical link that is not a physical cable. Wireless and direct-attach links are automatically excluded from cable requirements; a logical NDI/Dante stream over existing network infrastructure needs manual exclusion. Native power reports remain available.
 6. Choose Packing, Setup / unpacking, Teardown or Return. Packing/return aggregate like items from the same source; setup/teardown track individual connections. Teardown automatically hides items that were never marked unpacked in Setup / unpacking, and tracks only the unpacked quantity (for instance, 3 of 10 cables). Unused packed spares are still included on Return. CSV includes a Teardown required quantity. Venue items do not participate in packing/return. Consumables are not expected back.
 7. Use the phase cards to view whole-project progress. Packing and Return default to grouping by source; Setup and Teardown default to location. Switch to Remaining to hide completed groups, or view all items to undo a check. Search and filters show matching quantities without changing whole-project progress. Open Item details to view the individual entries in an aggregated checklist row.
-8. Report an issue directly on a checklist row. Record its type, affected quantity and notes. The Issues tab shows open and resolved exceptions, with phase and item filters; they can be edited, resolved or reopened. Reporting/resolving an issue does not change checklist progress. The issue log has its own CSV export and lives inside the schematic; new-from-template clears the log.
+8. Report an issue directly on a checklist row. Record its type, affected quantity and notes. **Project → Equipment issues** shows open and resolved exceptions, with phase and item filters; they can be edited, resolved or reopened. Reporting/resolving an issue does not change checklist progress. The issue log has its own CSV export and lives inside the schematic; new-from-template clears the log.
 9. The homepage lists your saved projects. Create a project or enable sync for an existing local draft. Linked projects automatically save after edits and check for remote changes every ten seconds while visible, and when returning online or to the tab. Access checklists directly from the dashboard. If both devices edit the same revision, preserve both with Save as separate project, or back up your draft before opening latest.
 10. Export CSV, or File → Save/Save As to store the entire schematic including production data. New blank files start fresh; new-from-template resets checklist counts.
 
@@ -64,3 +64,6 @@ Link pickers search the full cable type and device model library and project Sto
 
 ### Shared custom device library
 User Templates (Create New Device → Save as User Template) now automatically synchronize independently of projects through the same private database. Existing browser templates merge on first connection; templates embedded in older projects are also imported when those projects are opened. Open the app on each device that has legacy local templates once to migrate them. Deletion markers prevent stale copies from resurrecting removed templates. Concurrent edits to one template preserve differing device edits as recovered copies; existing schematic instances and Stockroom model snapshots are not rewritten. Library organization (groups/order) remains local to each browser. Referenced custom signal/connector definitions are carried with the library; unrelated user-defined types remain local. The global library is included in workspace backups; older backups remain restorable. Changes made offline retry on reconnect.
+
+### Project settings
+The **Project** production tab gathers project name, venue, event date, production company, drawing details, equipment sources, equipment issues and project synchronization. Sections expand as needed; item-specific issue links still open the filtered issue log. Event details use the existing title block fields and are shared with production documents, without creating duplicate venue records. Manifest, checklists, packing plan and documents remain separate.

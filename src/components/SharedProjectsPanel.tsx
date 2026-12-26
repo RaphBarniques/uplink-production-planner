@@ -24,7 +24,7 @@ type Sync=ReturnType<typeof useProjectSync>;
 export function SharedSyncBanner({sync,onProjects}:{sync:Sync;onProjects:()=>void}) {
   return <div className="prod-sync-banner">
     <div><strong>{sync.link?sync.message:"Local draft"}</strong><small>{sync.error||(sync.link?"Changes automatically sync across devices.":"Link this draft to a project to sync across devices.")}</small></div>
-    <button onClick={onProjects}>{sync.conflict?"Resolve conflict":sync.link?"Projects":"Enable sync"}</button>
+    <button onClick={onProjects}>{sync.conflict?"Resolve conflict":sync.link?"Sync settings":"Enable sync"}</button>
   </div>;
 }
 export default function SharedProjectsPanel({sync,title}:{sync:Sync;title:string}) {
