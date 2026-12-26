@@ -153,3 +153,7 @@
 .prod-shared-actions button{min-height:44px;flex:1 1 auto}
 .prod-shared-row button,.prod-sync-banner button{min-height:44px}
 }
+
+.prod-home-bar{display:flex;align-items:center;padding:10px 26px 0;background:var(--color-surface)}
+.prod-home-bar button{min-height:40px;font-size:14px}
+@media(max-width:767px){.prod-home-bar{padding:10px 12px 0}.prod-home-bar button{min-height:44px}}

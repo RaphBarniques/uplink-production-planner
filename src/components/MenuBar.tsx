@@ -1,4 +1,4 @@
-import { syncNow, protectCurrent } from "../projectSync";
+import { goToProjectHome, syncNow, protectCurrent } from "../projectSync";
 import ProductionDialog from "./ProductionDialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
@@ -570,7 +570,7 @@ export default function MenuBar() {
 
   const menus: Record<string, MenuEntry[]> = {
     File: [
-      { type: "item", label: "Project home", onClick: () => { useSchematicStore.getState().saveToLocalStorage(); location.assign("/"); } },
+      { type: "item", label: "All projects", onClick: goToProjectHome },
       { type: "item", label: "New", onClick: handleNew },
       { type: "separator" },
       { type: "item", label: "Save", shortcut: "Ctrl+S", onClick: handleSave },

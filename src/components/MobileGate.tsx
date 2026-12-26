@@ -1,3 +1,4 @@
+import { goToProjectHome } from "../projectSync";
 import { useState, useEffect } from 'react';
 
 const MOBILE_BREAKPOINT = 768;
@@ -41,6 +42,7 @@ export default function MobileGate() {
           laptop or desktop.
         </p>
         <button onClick={() => { dismiss(); window.dispatchEvent(new Event("easyschematic:open-production")); }} className="mb-3 block w-full rounded-md bg-blue-600 px-5 py-2 text-sm font-medium text-white">Open production checklists</button>
+        <button onClick={goToProjectHome} className="mb-3 block w-full rounded-md border border-gray-300 px-5 py-2 text-sm font-medium text-gray-700">← All projects</button>
         <button
           onClick={dismiss}
           className="rounded-md bg-blue-600 px-5 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-700"
