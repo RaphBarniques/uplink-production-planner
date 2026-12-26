@@ -64,11 +64,19 @@ export function productionRows(doc: Doc, data: ProductionData, naming: CableNami
     const a = data.assignments[r.id];
     const sourceId = a?.sourceId !== undefined ? a.sourceId : r.defaultSource ?? "";
     const counts = Object.fromEntries(STAGES.map(s => [s, a?.signature === r.signature ? Math.min(r.quantity,qty(a.counts?.[s])) : 0])) as ProductionRow["counts"];
+    counts.teardown = Math.min(counts.teardown, counts.setup);
     return {...r, sourceId: data.sources.some(s => s.id === sourceId) ? sourceId : "", excluded: a?.excluded ?? r.defaultExcluded ?? false, counts};
   });
 }
+/** Teardown only tracks the units that were actually unpacked/setup. */
+export function stageQuantity(row: ProductionRow, stage: ProductionStage): number {
+  return stage === "teardown" ? row.counts.setup : row.quantity;
+}
+export function stageProgress(row: ProductionRow, stage: ProductionStage): number {
+  return Math.min(stageQuantity(row,stage),row.counts[stage]);
+}
 export function appliesToStage(row: ProductionRow, data: ProductionData, stage: ProductionStage): boolean {
-  if (row.excluded) return false;
+  if (row.excluded || stageQuantity(row,stage) === 0) return false;
   const source = data.sources.find(s => s.id === row.sourceId);
   if ((stage === "packing" || stage === "return") && source?.type === "venue") return false;
   if ((stage === "teardown" || stage === "return") && row.category === "Consumable") return false;
@@ -77,15 +85,18 @@ export function appliesToStage(row: ProductionRow, data: ProductionData, stage: 
 export function updateAssignment(data: ProductionData, row: ProductionRow, patch: Partial<ProductionAssignment>): ProductionData {
   const sourceChanged = patch.sourceId !== undefined && patch.sourceId !== row.sourceId;
   const exclusionChanged = patch.excluded !== undefined && patch.excluded !== row.excluded;
-  return {...data, assignments: {...data.assignments,[row.id]: {sourceId:row.sourceId,excluded:row.excluded, ...patch, signature:row.signature, counts: sourceChanged || exclusionChanged ? {} : patch.counts ?? row.counts}}};
+  const counts = sourceChanged || exclusionChanged ? {} : {...(patch.counts ?? row.counts)};
+  // Correcting the unpacked count must also correct any excessive teardown progress.
+  if (counts.teardown !== undefined) counts.teardown = Math.min(counts.teardown,counts.setup ?? 0);
+  return {...data, assignments: {...data.assignments,[row.id]: {sourceId:row.sourceId,excluded:row.excluded, ...patch, signature:row.signature, counts}}};
 }
 const csvSafe = (s: string) => /^[\s]*[=+@-]/.test(s) ? "'" + s : s;
 export function productionCsv(rows: ProductionRow[], data: ProductionData): string {
   return [
-    ["Item","Category","Qty","Length","Estimated length","Source","Source type","Location","Connection / details","Notes","Excluded",...STAGES],
+    ["Item","Category","Qty","Length","Estimated length","Source","Source type","Location","Connection / details","Notes","Excluded",...STAGES,"Teardown required"],
     ...rows.map(r => {
       const source = data.sources.find(s => s.id === r.sourceId);
-      return [r.name,r.category,String(r.quantity),r.length,r.estimatedLength ?? "",source?.name ?? "Unassigned",source?.type ?? "",r.location,r.detail,r.notes,r.excluded ? "Yes" : "No",...STAGES.map(s => appliesToStage(r,data,s) ? String(r.counts[s]) : "N/A")];
+      return [r.name,r.category,String(r.quantity),r.length,r.estimatedLength ?? "",source?.name ?? "Unassigned",source?.type ?? "",r.location,r.detail,r.notes,r.excluded ? "Yes" : "No",...STAGES.map(s => appliesToStage(r,data,s) ? String(stageProgress(r,s)) : "N/A"),String(appliesToStage(r,data,"teardown") ? stageQuantity(r,"teardown") : 0)];
     }),
   ].map(row => csvRow(row.map(csvSafe))).join("\r\n");
 }
@@ -102,12 +113,12 @@ export function groupChecklistRows(rows: ProductionRow[], stage: ProductionStage
 }
 /** Set an aggregate quantity without overwriting already-completed items unnecessarily. */
 export function setGroupProgress(data: ProductionData, rows: ProductionRow[], stage: ProductionStage, requested: number): ProductionData {
-  const total = rows.reduce((n,r)=>n+r.quantity,0);
-  let delta=Math.max(0,Math.min(total,qty(requested)))-rows.reduce((n,r)=>n+r.counts[stage],0);
+  const total = rows.reduce((n,r)=>n+stageQuantity(r,stage),0);
+  let delta=Math.max(0,Math.min(total,qty(requested)))-rows.reduce((n,r)=>n+stageProgress(r,stage),0);
   let next=data;
   for (const row of delta<0?[...rows].reverse():rows) {
-    const count=row.counts[stage];
-    const change=delta>0?Math.min(delta,row.quantity-count):Math.max(delta,-count);
+    const count=stageProgress(row,stage);
+    const change=delta>0?Math.min(delta,stageQuantity(row,stage)-count):Math.max(delta,-count);
     if (change) next=updateAssignment(next,row,{counts:{...row.counts,[stage]:count+change}});
     delta-=change;
     if (!delta) break;

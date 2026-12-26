@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll } from "vitest";
-import { appliesToStage, groupChecklistRows, setGroupProgress, defaultProduction, normalizeProduction, productionRows, productionCsv, updateAssignment } from "../production";
+import { appliesToStage, groupChecklistRows, setGroupProgress, stageQuantity, stageProgress, defaultProduction, normalizeProduction, productionRows, productionCsv, updateAssignment } from "../production";
 import type { SchematicNode, ConnectionEdge } from "../types";
 function device(id:string, label:string, venue=false, connectorType="hdmi", signalType="hdmi"): SchematicNode {
   return {id,type:"device",position:{x:0,y:0},data:{label,model:label,deviceType:"x",isVenueProvided:venue,ports:[{id:"p",label:"P",direction:"bidirectional",signalType,connectorType}]}} as unknown as SchematicNode;
@@ -97,4 +97,60 @@ it("aggregates identical sourced cables while preserving independent wiring prog
   expect(updated.map(r=>r.counts.packing)).toEqual([1,0]);
   data=setGroupProgress(data,updated,"packing",2);
   expect(productionRows(multi,data).filter(r=>r.cable).map(r=>r.counts.packing)).toEqual([1,1]);
+});
+
+describe("Teardown follows unpacked quantities",()=>{
+  it("hides untouched items, includes venue items after setup, and leaves unused spares on return",()=>{
+    let data=defaultProduction();
+    data.manualItems=[{id:"spare",name:"Spare cable",quantity:4,category:"Cable",length:"5 m",location:"",notes:""}];
+    const rows=productionRows(doc,data);
+    expect(rows.filter(r=>appliesToStage(r,data,"teardown"))).toHaveLength(0);
+    const spare=rows.find(r=>r.manual)!;
+    data=setGroupProgress(data,[spare],"packing",4);
+    const venue=productionRows(doc,data).find(r=>r.id==="device:b")!;
+    data=setGroupProgress(data,[venue],"setup",1);
+    const updated=productionRows(doc,data);
+    expect(updated.filter(r=>appliesToStage(r,data,"teardown")).map(r=>r.id)).toEqual(["device:b"]);
+    const packed=updated.find(r=>r.manual)!;
+    expect(appliesToStage(packed,data,"return")).toBe(true);
+    expect(stageQuantity(packed,"return")).toBe(4);
+    expect(stageProgress(packed,"packing")).toBe(4);
+    expect(appliesToStage(updated.find(r=>r.id==="device:b")!,data,"return")).toBe(false);
+  });
+  it("uses the actual partial setup quantity and caps teardown changes without changing return",()=>{
+    let data=defaultProduction();
+    data.manualItems=[{id:"c",name:"XLR",quantity:10,category:"Cable",length:"10 m",location:"",notes:""}];
+    const row=()=>productionRows(doc,data).find(r=>r.manual)!;
+    data=setGroupProgress(data,[row()],"packing",10);
+    data=setGroupProgress(data,[row()],"setup",3);
+    expect(appliesToStage(row(),data,"teardown")).toBe(true);
+    expect(stageQuantity(row(),"teardown")).toBe(3);
+    data=setGroupProgress(data,[row()],"teardown",10);
+    expect(stageProgress(row(),"teardown")).toBe(3);
+    expect(stageQuantity(row(),"return")).toBe(10);
+    expect(row().counts).toEqual({packing:10,setup:3,teardown:3,return:0});
+    expect(productionCsv([row()],data).split("\r\n")[0]).toContain("Teardown required");
+    expect(productionCsv([row()],data).split("\r\n")[1]).toMatch(/10,3,3,0,3$/);
+    data=setGroupProgress(data,[row()],"setup",1);
+    expect(row().counts.teardown).toBe(1);
+    data=setGroupProgress(data,[row()],"setup",2);
+    expect(stageProgress(row(),"teardown")).toBe(1);
+    expect(stageQuantity(row(),"teardown")).toBe(2);
+    data=setGroupProgress(data,[row()],"setup",0);
+    expect(appliesToStage(row(),data,"teardown")).toBe(false);
+    expect(row().counts.teardown).toBe(0);
+    expect(productionCsv([row()],data).split("\r\n")[1]).toMatch(/10,0,N\/A,0,0$/);
+  });
+  it("handles prior saved teardown counts and tracks connections individually",()=>{
+    const multi={...doc,edges:[edge("one"),edge("two")]};
+    let data=defaultProduction();
+    const [first,second]=productionRows(multi,data).filter(r=>r.cable);
+    data=updateAssignment(data,first,{counts:{setup:1}});
+    data.assignments[second.id]={signature:second.signature,counts:{teardown:1}};
+    const updated=productionRows(multi,normalizeProduction(data)).filter(r=>r.cable);
+    expect(updated.filter(r=>appliesToStage(r,data,"teardown")).map(r=>r.id)).toEqual([first.id]);
+    expect(updated[1].counts.teardown).toBe(0);
+    data=setGroupProgress(data,updated,"teardown",2);
+    expect(productionRows(multi,data).filter(r=>r.cable).map(r=>r.counts.teardown)).toEqual([1,0]);
+  });
 });
