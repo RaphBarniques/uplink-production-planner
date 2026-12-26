@@ -5,6 +5,7 @@ import { loadStockroom, saveStockroom, type StockroomRecord } from "../stockroom
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
 import { useSchematicStore } from "../store";
 import { builtinConnectors, connectorCable } from "../typeRegistry";
+import SearchableLinkPicker from "./SearchableLinkPicker";
 import "./Logistics.css";
 
 const newItem=():StockItem=>({id:logisticsId(),name:"",category:"Equipment",quantity:1,length:"",owner:"Company",location:"",caseId:"",notes:""});
@@ -12,13 +13,12 @@ const newCase=():StockCase=>({id:logisticsId(),name:"",location:"",notes:""});
 export default function StockroomPanel(){
   const [templates,setTemplates]=useState(getBundledTemplates);
   const customTemplates=useSchematicStore(s=>s.customTemplates);
-  const [templateQuery,setTemplateQuery]=useState("");
   const projectSources=useSchematicStore(s=>s.production.sources);
   const [addingOwner,setAddingOwner]=useState(false);
   const [newOwnerName,setNewOwnerName]=useState("");
   const [newOwnerType,setNewOwnerType]=useState<StockOwner["type"]>("company");
   const [pendingOwner,setPendingOwner]=useState<StockOwner|null>(null);
-  const startItem=(next:StockItem)=>{setItem(next);setTemplateQuery("");setAddingOwner(false);setNewOwnerName("");setPendingOwner(null);};
+  const startItem=(next:StockItem)=>{setItem(next);setAddingOwner(false);setNewOwnerName("");setPendingOwner(null);};
   useEffect(()=>{fetchTemplates().then(setTemplates).catch(()=>{});},[]);
   const cableKinds=[...new Set(builtinConnectors().flatMap(c=>{const label=connectorCable(c);return label?[label,label+" M-M",label+" F-F"]:[];}))].sort();
   const [record,setRecord]=useState<StockroomRecord|null>(null);
@@ -47,16 +47,15 @@ export default function StockroomPanel(){
     {!record?<p className="log-muted">{busy?"Loading Stockroom…":"Stockroom unavailable. Retry when connected."}</p>:<>
     <div className="log-toolbar"><div className="log-toggle"><button aria-pressed={mode==="items"} onClick={()=>{setMode("items");setBox(null);}}>Equipment ({items.length})</button><button aria-pressed={mode==="cases"} onClick={()=>{setMode("cases");setItem(null);}}>Reusable cases ({cases.length})</button></div><input type="search" placeholder="Search Stockroom" aria-label="Search Stockroom" value={query} onChange={e=>setQuery(e.target.value)}/><button className="log-primary" disabled={busy} onClick={()=>mode==="items"?startItem(newItem()):setBox(newCase())}>+ {mode==="items"?"Add equipment":"Add case"}</button></div>
     {item&&<form onSubmit={saveItem} className="log-form"><h2>{items.some(i=>i.id===item.id)?"Edit equipment":"Add equipment"}</h2><div className="log-fields">
-      <label>Category<select value={item.category} onChange={e=>{setItem({...item,category:e.target.value as ProductionCategory,template:undefined,cableKind:undefined});setTemplateQuery("");}}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
+      <label>Category<select value={item.category} onChange={e=>{setItem({...item,category:e.target.value as ProductionCategory,template:undefined,cableKind:undefined});}}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
       <label>Item name<input required maxLength={250} value={item.name} onChange={e=>setItem({...item,name:e.target.value})}/></label>
       {["Equipment","Adapter","Cable","Power"].includes(item.category)&&<div className="stock-link-box">
         <strong>Link to schematic</strong>
         {["Cable","Power"].includes(item.category)?<>
-          <label>Cable type<select aria-label="Schematic cable type" value={item.cableKind??""} onChange={e=>{const kind=e.target.value;setItem({...item,cableKind:kind||undefined,name:item.name||kind});}}><option value="">Choose cable type…</option>{[...new Set([...cableKinds,...(item.cableKind?[item.cableKind]:[])])].map(c=><option key={c}>{c}</option>)}</select></label>
+          <SearchableLinkPicker key={item.id+":cable"} label="Cable type" placeholder="Choose cable type…" value={item.cableKind??""} options={[...new Set([...cableKinds,...(item.cableKind?[item.cableKind]:[])])].map(c=>({id:c,label:c}))} clearLabel="Remove cable type" onChange={kind=>setItem({...item,cableKind:kind||undefined,name:item.name||kind})}/>
           <small className={item.cableKind&&lengthMm(item.length)!==null?"log-ok":"log-muted"}>{item.cableKind&&lengthMm(item.length)!==null?"Linked type: "+item.cableKind+" · "+item.length:"Select the cable type and enter a length with units to match schematic connections."}</small>
         </>:<>
-          <label>Search device library<input type="search" value={templateQuery} onChange={e=>setTemplateQuery(e.target.value)} placeholder="Manufacturer or model"/></label>
-          <label>Device model<select aria-label="Choose library model" value={item.template?.id??""} onChange={e=>{const t=[...templates,...customTemplates].find(t=>t.id===e.target.value);if(t){setItem({...item,template:t,name:item.name||t.label,category:t.deviceType==="adapter"?"Adapter":"Equipment"});setTemplateQuery("");}else setItem({...item,template:undefined});}}><option value="">Custom equipment / no library model</option>{item.template?.id&&<option value={item.template.id}>{item.template.label} (linked)</option>}{[...templates,...customTemplates].filter(t=>t.id&&t.id!==item.template?.id&&[t.label,t.manufacturer,t.modelNumber].join(" ").toLowerCase().includes(templateQuery.trim().toLowerCase())).slice(0,60).map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
+          <SearchableLinkPicker key={item.id+":device"} label="Device model" placeholder="Choose device model…" value={item.template?.id??""} selectedLabel={item.template?.label} options={[...templates,...customTemplates].filter(t=>t.id).map(t=>({id:t.id!,label:t.label,detail:[t.manufacturer,t.modelNumber].filter(Boolean).join(" · "),keywords:[...(t.searchTerms??[]),t.deviceType,t.category].filter(Boolean).join(" ")}))} clearLabel="Use custom equipment" onChange={id=>{const t=[...templates,...customTemplates].find(t=>t.id===id);if(t)setItem({...item,template:t,name:item.name||t.label,category:t.deviceType==="adapter"?"Adapter":"Equipment"});else setItem({...item,template:undefined});}}/>
           <small className={item.template?"log-ok":"log-muted"}>{item.template?"Linked model: "+item.template.label:"Choose a library model for automatic matching, or keep it as custom equipment."}</small>
         </>}
       </div>}
