@@ -119,7 +119,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
       <div className="prod-shell">
         <header className="prod-header">
           <div><div className="prod-eyebrow">PRODUCTION</div><h1>{title}</h1></div>
-          <div className="prod-head-actions">{tab!=="projects"&&<button onClick={download}>Export CSV</button>}<button onClick={onClose} aria-label="Close production workspace">Close</button></div>
+          <div className="prod-head-actions"><button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Projects home</button>{tab!=="projects"&&<button onClick={download}>Export CSV</button>}<button onClick={onClose} aria-label="Close production workspace">Close</button></div>
         </header>
         <nav className="prod-tabs" aria-label="Production workspace">
           {(["inventory","checklist","sources","issues","projects"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{t==="inventory"?"Inventory":t==="checklist"?"Checklists":t==="sources"?"Sources":t==="projects"?"Projects":<>Issues{openIssues.length>0&&<span className="prod-issue-badge">{openIssues.length}</span>}</>}</button>)}

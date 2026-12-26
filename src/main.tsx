@@ -10,7 +10,7 @@ initServiceWorkerUpdates();
 void ensureInterFont();
 
 const App = lazy(() => import("./App.tsx"));
-const LandingPage = lazy(() => import("./components/LandingPage.tsx"));
+const LandingPage = lazy(() => import("./components/ProjectDashboard.tsx"));
 
 /** Show landing page at "/" for first-time visitors (no skip pref and no special path). */
 function shouldShowLanding(): boolean {
@@ -23,8 +23,6 @@ function shouldShowLanding(): boolean {
   // load.ts here would pull the store into the entry chunk.
   const fixture = new URLSearchParams(window.location.search).get("fixture");
   if (fixture === "test" || fixture === "stress" || fixture === "complex") return false;
-  // Returning user who opted to skip the landing page
-  if (localStorage.getItem("easyschematic-skip-landing")) return false;
   return true;
 }
 

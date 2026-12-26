@@ -1,3 +1,4 @@
+import { startProjectSync, syncLabel, useSyncStatus } from "./projectSync";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   ReactFlow,
@@ -656,6 +657,7 @@ function SchematicCanvas() {
     didHydrateRef.current = true;
     loadFromLocalStorage();
   }, [loadFromLocalStorage]);
+
 
   // Online/offline detection + cloud cache sync
   useEffect(() => {
@@ -2126,6 +2128,10 @@ function DemoBanner() {
 }
 
 export default function App() {
+  useEffect(() => startProjectSync(), []);
+  const sharedLink = useSchematicStore(s => s.sharedProject);
+  const sharedStatus = useSyncStatus(s => s.status);
+
   const printView = useSchematicStore((s) => s.printView);
   const activePage = useSchematicStore((s) => s.activePage);
   const activePgType = useSchematicStore((s) => {
@@ -2223,6 +2229,7 @@ export default function App() {
     <div className="flex flex-col h-full">
       <CableIdSync />
       <div data-print-hide>
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-xs" data-print-hide><a href="/" onClick={()=>useSchematicStore.getState().saveToLocalStorage()} className="font-semibold text-blue-600">← Projects</a><button className="cursor-pointer" onClick={()=>window.dispatchEvent(new Event("easyschematic:open-shared-projects"))}>{sharedLink?syncLabel(sharedStatus):"Local draft · Enable sync"}</button></div>
         <MenuBar />
       </div>
       <UpdatePill />

@@ -7712,7 +7712,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         // Dynamically import to avoid bundling in the critical path
         import("./defaultSchematic.json").then((mod) => {
           // Only load if still empty (no race with user actions)
-          if (get().nodes.length > 0) return;
+          if (get().nodes.length > 0 || get().docSeq !== 0) return;
           const data = migrateSchematic(mod.default) as SchematicFile;
           breakParentCycles(data.nodes);
           snapNodesToGrid(data.nodes);

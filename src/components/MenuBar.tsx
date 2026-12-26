@@ -1,3 +1,4 @@
+import { syncNow, protectCurrent } from "../projectSync";
 import ProductionDialog from "./ProductionDialog";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
@@ -151,6 +152,7 @@ export default function MenuBar() {
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState(schematicName);
   const [productionTab, setProductionTab] = useState<"inventory"|"checklist"|"sources"|"projects"|null>(null);
+  useEffect(() => { const open = () => setProductionTab("projects"); window.addEventListener("easyschematic:open-shared-projects", open); if(new URLSearchParams(location.search).get("production")==="1"){sessionStorage.setItem("easyschematic-mobile-dismissed","1");setProductionTab("checklist");} return () => window.removeEventListener("easyschematic:open-shared-projects", open); }, []);
   useEffect(() => { const open = () => setProductionTab("checklist"); window.addEventListener("easyschematic:open-production", open); return () => window.removeEventListener("easyschematic:open-production", open); }, []);
   const [reportsTab, setReportsTab] = useState<ReportsTab | null>(null);
   const [showTitleBlockDialog, setShowTitleBlockDialog] = useState(false);
@@ -259,6 +261,8 @@ export default function MenuBar() {
   // Save: reuse existing handle/cloud, or prompt for first save
   const handleSave = useCallback(async () => {
     const store = useSchematicStore.getState();
+
+    if(store.sharedProject){void syncNow();return;}
 
     // Cloud-backed schematic: update cloud (local file handle still used if present)
     if (store.cloudSchematicId && store.isOnline) {
@@ -537,6 +541,7 @@ export default function MenuBar() {
   }, [reactFlowInstance]);
 
   const handleNew = useCallback(async () => {
+    if(useSchematicStore.getState().sharedProject){if(await protectCurrent())location.assign("/");return;}
     if (isLoggedIn && isOnline) {
       try {
         const tpl = await loadSchematicTemplate();
@@ -565,6 +570,7 @@ export default function MenuBar() {
 
   const menus: Record<string, MenuEntry[]> = {
     File: [
+      { type: "item", label: "Project home", onClick: () => { useSchematicStore.getState().saveToLocalStorage(); location.assign("/"); } },
       { type: "item", label: "New", onClick: handleNew },
       { type: "separator" },
       { type: "item", label: "Save", shortcut: "Ctrl+S", onClick: handleSave },
