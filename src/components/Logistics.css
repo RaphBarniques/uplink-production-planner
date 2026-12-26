@@ -5,3 +5,5 @@
 @media(max-width:767px){.log-heading{align-items:flex-start}.log-fields,.log-panel .log-part .log-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.log-row{flex-wrap:wrap;gap:9px}.log-row>div:first-child{flex-basis:100%}.log-qty{flex:1}.log-panel input,.log-panel select{font-size:16px}.log-toolbar>input{flex-basis:100%}.log-toolbar>.log-toggle{flex-basis:100%}.log-heading h1{font-size:23px}}
 
 .log-check-label{display:inline-flex;align-items:center;gap:8px}.log-panel .log-check-label input[type=checkbox]{min-height:0;width:18px;height:18px;padding:0;accent-color:#2563eb}
+
+.stock-link-box{grid-column:1/-1;display:grid;gap:8px;padding:12px;border:1px solid var(--color-border,#cbd5e1);border-left:3px solid #2563eb;border-radius:7px}.stock-link-box>label{display:flex;flex-direction:column;gap:5px}.stock-link-box small{font-size:13px;line-height:1.35}.stock-link-box strong{color:var(--color-text-heading)}

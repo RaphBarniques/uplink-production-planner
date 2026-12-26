@@ -1,6 +1,6 @@
 import { describe,it,expect } from "vitest";
 import { defaultProduction,normalizeProduction,type ProductionRow } from "../production";
-import { emptyLogistics,identityStockMatches,lengthMm,rowAllocations,type Stockroom,type StockItem } from "../logisticsData";
+import { emptyLogistics,identityStockMatches,lengthMm,rowAllocations,stockOwnerOptions,type Stockroom,type StockItem } from "../logisticsData";
 import { changeRowSource,linkStock,reconcileStock,setRowBox,stockTemplate } from "../stockroomPlanning";
 const item:StockItem={id:"cam",name:"Camera A",category:"Equipment",quantity:1,length:"",owner:"Company",location:"Closet 3",caseId:"case",notes:"",template:{id:"model1",label:"Camera model",deviceType:"camera",ports:[]}};
 const stock:Stockroom={version:1,items:[item],cases:[{id:"case",name:"Camera box",location:"Shelf 2",notes:""}]};
@@ -20,6 +20,17 @@ describe("Stockroom planning",()=>{
    expect(data.assignments[r.id].sourceId).toBe("company");
    expect(reconcileStock(data,[r],stock)).toBe(data);
    expect(normalizeProduction(data)).toMatchObject({logistics:data.logistics});
+ });
+ it("reuses existing owner names, project-owned sources and persistent custom owners",()=>{
+   const s:Stockroom={...stock,items:[{...item,owner:"Uplink Prod"}],owners:[{name:"Raphaël",type:"personal"}]};
+   const options=stockOwnerOptions(s,[{name:"Company",type:"company"},{name:"Other company",type:"company"},{name:"Venue",type:"venue"}]);
+   expect(options).toContainEqual({name:"Uplink Prod",type:"company"});
+   expect(options).toContainEqual({name:"Raphaël",type:"personal"});
+   expect(options).toContainEqual({name:"Other company",type:"company"});
+   expect(options.some(o=>o.name==="Venue")).toBe(false);
+   const personal={...item,owner:"Raphaël"};const r=row();
+   const result=linkStock(defaultProduction(),r,personal,s);
+   expect(result.sources.find(o=>o.id===result.assignments[r.id].sourceId)).toMatchObject({name:"Raphaël",type:"personal"});
  });
  it("does not silently choose between different physical stock entries or claim venue gear",()=>{
    const base=defaultProduction(),r=row({templateId:"model1"});

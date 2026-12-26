@@ -1,4 +1,4 @@
-# EasySchematic — Uplink production extension (v1.1)
+# EasySchematic — Uplink production extension (v1.1.1)
 
 Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
 
@@ -55,3 +55,6 @@ Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112
 - The production feature is separate from existing Reports; upstream report output is unchanged.
 - Projects are compatible with the upstream schema as an optional versioned extension. An unmodified upstream app may discard the extension when re-saving. Keep backups.
 - To meet AGPL for a deployed modified version, provide corresponding source to its users. Docker includes /production-source.tar.gz; the hosted test build also provides it in Help.
+
+### Stockroom linking
+Choose **Link to schematic** when editing Stockroom equipment: select a device model or cable type and measured length. The Owner dropdown reuses existing Stockroom names and owned sources from the active project; new company/personal owners are saved with your equipment for future use. Other event sources remain project-specific.

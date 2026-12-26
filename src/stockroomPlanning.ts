@@ -1,5 +1,5 @@
 import type { DeviceTemplate } from "./types";
-import { emptyLogistics, identityStockMatches, logisticsId, rowAllocations, setAllocations, stockUsage, type StockItem, type Stockroom } from "./logisticsData";
+import { emptyLogistics, identityStockMatches, logisticsId, rowAllocations, setAllocations, stockUsage, stockOwnerOptions, type StockItem, type Stockroom } from "./logisticsData";
 import { updateAssignment, type ProductionData, type ProductionRow } from "./production";
 const norm=(s:string)=>s.trim().toLowerCase();
 export const schematicStockItems=(stock:Stockroom)=>stock.items.filter(i=>["Equipment","Adapter"].includes(i.category));
@@ -14,7 +14,7 @@ export function linkStock(data:ProductionData,row:ProductionRow,item:StockItem,s
   const source=data.sources.find(s=>norm(s.name)===norm(item.owner)&&["company","personal"].includes(s.type));
   let sourceId=source?.id;
   if(!sourceId&&item.owner.trim()){
-    sourceId=logisticsId();next={...next,sources:[...next.sources,{id:sourceId,name:item.owner,type:norm(item.owner)==="personal"?"personal":"company"}]};
+    sourceId=logisticsId();next={...next,sources:[...next.sources,{id:sourceId,name:item.owner,type:stockOwnerOptions(stock,data.sources).find(o=>norm(o.name)===norm(item.owner))?.type??"company"}]};
   }
   if(sourceId&&sourceId!==row.sourceId)next=updateAssignment(next,row,{sourceId});
   const stockCase=stock.cases.find(c=>c.id===item.caseId);

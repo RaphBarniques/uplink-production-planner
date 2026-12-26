@@ -2,7 +2,17 @@ import type { DeviceTemplate } from "./types";
 import type { ProductionCategory, ProductionRow } from "./productionData";
 export interface StockItem {template?:DeviceTemplate;cableKind?:string;id:string;name:string;category:ProductionCategory;quantity:number;length:string;owner:string;location:string;caseId:string;notes:string}
 export interface StockCase {id:string;name:string;location:string;notes:string}
-export interface Stockroom {version:1;items:StockItem[];cases:StockCase[]}
+export interface StockOwner {name:string;type:"company"|"personal"}
+export interface Stockroom {version:1;items:StockItem[];cases:StockCase[];owners?:StockOwner[]}
+export function stockOwnerOptions(stock:Stockroom,projectSources:ReadonlyArray<{name:string;type:string}> = []):StockOwner[]{
+  const options=new Map<string,StockOwner>();
+  const add=(name:string,type:StockOwner["type"])=>{name=name.trim();if(name)options.set(name.toLowerCase(),{name,type});};
+  add("Company","company");add("Personal","personal");
+  for(const i of stock.items)if(i.owner.trim()&&!options.has(i.owner.trim().toLowerCase()))add(i.owner,"company");
+  for(const s of projectSources)if(s.type==="company"||s.type==="personal")add(s.name,s.type);
+  for(const owner of stock.owners??[])add(owner.name,owner.type);
+  return [...options.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
 export interface EventContainer {id:string;name:string;caseId:string;destination:string;notes:string}
 export interface Allocation {id:string;quantity:number;containerId:string;stockId:string;storage:string;stockOwner?:string}
 export interface Logistics {containers:EventContainer[]; allocations:Record<string,{signature:string;parts:Allocation[]}>}

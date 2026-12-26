@@ -12,6 +12,8 @@ export function initServiceWorkerUpdates(): void {
     onRegisteredSW(_url, reg) {
       if (!reg) return;
       const check = () => { reg.update().catch(() => { /* offline / transient */ }); };
+      if (reg.waiting) useSWStore.getState().setUpdateAvailable(true);
+      check();
       setInterval(check, POLL_MS);
       // Tab returning from background should check immediately, not wait for
       // the next 10-min interval.

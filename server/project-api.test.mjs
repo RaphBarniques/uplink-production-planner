@@ -52,9 +52,10 @@ test("stockroom persists independently of projects and uses owner-scoped optimis
     const r=await (await request(db,"GET","/stockroom")).json();assert.equal(r.revision,1);
     const put=await request(db,"PUT","/stockroom","owner-a",{revision:1,document:doc});assert.equal(put.status,200);
     assert.deepEqual((await (await request(db,"GET","/stockroom")).json()).document,doc);
-    const withDevice={...doc,items:[...doc.items,{...doc.items[0],id:"camera",name:"Camera",category:"Equipment",template:{id:"model-camera",label:"Camera",deviceType:"camera",ports:[]}}]};
+    const withDevice={...doc,owners:[{name:"Uplink Prod",type:"company"},{name:"Raphaël",type:"personal"}],items:[...doc.items,{...doc.items[0],id:"camera",name:"Camera",category:"Equipment",template:{id:"model-camera",label:"Camera",deviceType:"camera",ports:[]}}]};
     assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:2,document:withDevice})).status,200);
     assert.deepEqual((await (await request(db,"GET","/stockroom")).json()).document,withDevice);
+    assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:3,document:{...withDevice,owners:[{name:"Uplink Prod",type:"company"},{name:"uplink prod",type:"personal"}]}})).status,400);
     assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:3,document:{...withDevice,items:[{...withDevice.items[1],template:{ports:"invalid"}}]}})).status,400);
     assert.equal((await (await request(db,"GET","/stockroom","owner-b")).json()).revision,0);
     assert.equal((await (await request(db,"GET")).json()).projects.length,0);

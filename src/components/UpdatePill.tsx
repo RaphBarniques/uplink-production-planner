@@ -7,7 +7,7 @@ export default function UpdatePill() {
 
   return (
     <div
-      className="text-sm px-4 py-2 flex items-center justify-between gap-4"
+      className="update-pill text-sm px-4 py-2 flex items-center justify-between gap-4"
       style={{
         backgroundColor: "#2563eb",
         color: "#ffffff",
