@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSchematicStore } from "../store";
 import { listSharedProjects, type SharedProjectMeta } from "../sharedProjects";
-import { goToProjectHome, createSyncProject, downloadLocalBackup, openSyncProject, syncLabel, syncNow, useSyncStatus } from "../projectSync";
+import { createSyncProject, downloadLocalBackup, openSyncProject, syncLabel, syncNow, useSyncStatus } from "../projectSync";
 
 export function useProjectSync(active:boolean,onOpened:()=>void) {
   const link=useSchematicStore(s=>s.sharedProject);
@@ -39,7 +39,7 @@ export default function SharedProjectsPanel({sync,title}:{sync:Sync;title:string
         <button className={sync.link?"":"prod-primary"} disabled={sync.busy} onClick={()=>void sync.save(true)}>{sync.link?"Save as separate project":"Enable automatic sync"}</button>
         <button onClick={sync.backup}>Download local backup</button>
         {sync.link&&<button disabled={sync.busy} onClick={()=>void sync.open(sync.link!.id)}>Open latest</button>}
-        <button onClick={goToProjectHome}>All projects</button>
+        <button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Project home</button>
       </div>
     </section>
     {sync.error&&<div className="prod-sync-error" role="alert">{sync.error}{sync.conflict&&<small>Server is at revision {sync.conflict.revision}. Save as separate project to preserve both versions, or download a backup and open latest.</small>}</div>}

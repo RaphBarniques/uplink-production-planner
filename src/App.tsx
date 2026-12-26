@@ -1,4 +1,4 @@
-import { goToProjectHome, startProjectSync, syncLabel, useSyncStatus } from "./projectSync";
+import { startProjectSync, syncLabel, useSyncStatus } from "./projectSync";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   ReactFlow,
@@ -2229,13 +2229,7 @@ export default function App() {
     <div className="flex flex-col h-full">
       <CableIdSync />
       <div data-print-hide>
-        <div className="flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface)]" data-print-hide>
-          <button type="button" onClick={goToProjectHome} className="inline-flex items-center gap-2 shrink-0 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 min-h-10 text-sm font-semibold cursor-pointer" title="Return to the project homepage">
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 18-6-6 6-6"/><path d="M9 12h12"/></svg>
-            All projects
-          </button>
-          <button className="cursor-pointer px-2 py-2 text-xs font-medium" onClick={()=>window.dispatchEvent(new Event("easyschematic:open-shared-projects"))}>{sharedLink?syncLabel(sharedStatus):"Local draft · Enable sync"}</button>
-        </div>
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface)] text-xs" data-print-hide><a href="/" onClick={()=>useSchematicStore.getState().saveToLocalStorage()} className="font-semibold text-blue-600">← Projects</a><button className="cursor-pointer" onClick={()=>window.dispatchEvent(new Event("easyschematic:open-shared-projects"))}>{sharedLink?syncLabel(sharedStatus):"Local draft · Enable sync"}</button></div>
         <MenuBar />
       </div>
       <UpdatePill />

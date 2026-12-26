@@ -1,4 +1,3 @@
-import { goToProjectHome } from "../projectSync";
 import SharedProjectsPanel, { SharedSyncBanner, useProjectSync } from "./SharedProjectsPanel";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
@@ -118,10 +117,9 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   return createPortal(
     <div className="prod-overlay" role="dialog" aria-modal="true" aria-label="Production workspace" onKeyDown={e=>{if(!(e.ctrlKey||e.metaKey))e.stopPropagation();}}>
       <div className="prod-shell">
-        <div className="prod-home-bar"><button className="prod-primary" onClick={goToProjectHome}>← All projects</button></div>
         <header className="prod-header">
           <div><div className="prod-eyebrow">PRODUCTION</div><h1>{title}</h1></div>
-          <div className="prod-head-actions">{tab!=="projects"&&<button onClick={download}>Export CSV</button>}<button onClick={onClose} aria-label="Close production workspace">Close</button></div>
+          <div className="prod-head-actions"><button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Projects home</button>{tab!=="projects"&&<button onClick={download}>Export CSV</button>}<button onClick={onClose} aria-label="Close production workspace">Close</button></div>
         </header>
         <nav className="prod-tabs" aria-label="Production workspace">
           {(["inventory","checklist","sources","issues","projects"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{t==="inventory"?"Inventory":t==="checklist"?"Checklists":t==="sources"?"Sources":t==="projects"?"Projects":<>Issues{openIssues.length>0&&<span className="prod-issue-badge">{openIssues.length}</span>}</>}</button>)}

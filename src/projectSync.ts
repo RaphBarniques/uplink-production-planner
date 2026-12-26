@@ -136,10 +136,3 @@ export function startProjectSync(){
   return ()=>{started=false;unsub();clearInterval(interval);if(timer)clearTimeout(timer);timer=undefined;window.removeEventListener("online",online);window.removeEventListener("offline",offline);window.removeEventListener("focus",tick);document.removeEventListener("visibilitychange",tick);};
 }
 export function syncLabel(status:Status){return {local:"Local draft",saved:"Synced",saving:"Saving…",offline:"Offline · local changes",conflict:"Sync conflict",error:"Sync failed"}[status];}
-
-/** Leave the editor without discarding the active local draft. The dashboard
- * resumes synchronization, including a save that was interrupted by navigation. */
-export function goToProjectHome(){
-  store.getState().saveToLocalStorage();
-  window.location.assign("/");
-}
