@@ -1,3 +1,4 @@
+import { normalizeLogistics, type Logistics } from "./logisticsData";
 import type { CableScheduleRow } from "./cableSchedule";
 
 export const STAGES = ["packing", "setup", "teardown", "return"] as const;
@@ -37,6 +38,7 @@ export interface ProductionData {
   manualItems: ManualProductionItem[];
   assignments: Record<string, ProductionAssignment>;
   issues: ProductionIssue[];
+  logistics?: Logistics;
 }
 export interface ProductionRow {
   id: string; name: string; category: ProductionCategory; quantity: number;
@@ -92,5 +94,5 @@ export function normalizeProduction(input: unknown): ProductionData {
       source:str(x.source),location:str(x.location),quantity:productionQuantity(x.quantity,1),
       createdAt:str(x.createdAt),resolvedAt:typeof x.resolvedAt==="string" && x.resolvedAt?x.resolvedAt:null});
   }
-  return {version: 1, sources, manualItems, assignments, issues};
+  return {version: 1, sources, manualItems, assignments, issues,...(raw.logistics?{logistics:normalizeLogistics(raw.logistics)}:{})};
 }

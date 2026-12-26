@@ -3,7 +3,7 @@ const ROOT = "/api/uplink/projects";
 const MAX = 1500000;
 const reply = (body, status=200) => Response.json(body, {status, headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
 const fail = (error, status) => reply({error},status);
-async function readDocument(request) {
+async function readJson(request) {
   if(!request.headers.get("content-type")?.startsWith("application/json")) throw Object.assign(new Error("Expected JSON."),{status:415});
   if(Number(request.headers.get("content-length"))>MAX) throw Object.assign(new Error("Project exceeds 1.5 MB. Export a local JSON file instead."),{status:413});
   const reader=request.body?.getReader(); const chunks=[]; let bytes=0;
@@ -11,6 +11,10 @@ async function readDocument(request) {
   while(true){const {value,done}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX){await reader.cancel();throw Object.assign(new Error("Project exceeds 1.5 MB. Export a local JSON file instead."),{status:413});}chunks.push(value);}
   const all=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){all.set(chunk,offset);offset+=chunk.byteLength;}
   let body;try{body=JSON.parse(new TextDecoder().decode(all));}catch{throw Object.assign(new Error("Invalid project JSON."),{status:400});}
+  return body;
+}
+async function readDocument(request) {
+  const body=await readJson(request);
   const doc=body?.document;
   if(!doc || !Number.isInteger(doc.version) || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges) || typeof doc.name!=="string" || !doc.name.trim() || doc.name.length>250)
     throw Object.assign(new Error("Invalid schematic. A name, version, nodes and edges are required."),{status:400});
@@ -21,6 +25,7 @@ export async function projectApi(request,db,owner) {
   const url=new URL(request.url);
   if(!owner)return fail("Sign in to access shared projects.",401);
   if(!db)return fail("Shared storage is not configured.",503);
+  if(url.pathname===ROOT+"/stockroom")return stockroomApi(request,db,owner);
   const match=url.pathname.match(/^\/api\/uplink\/projects(?:\/([a-f0-9-]{36}))?$/);
   if(!match)return fail("Not found.",404);
   const id=match[1];
@@ -63,3 +68,26 @@ export async function projectApi(request,db,owner) {
   }
 }
 export const projectApiPath=ROOT;
+
+async function stockroomApi(request,db,owner){
+  const url=new URL(request.url);
+  try{
+    if(request.method==="GET"){
+      const row=await db.prepare("SELECT revision, document, updated_at AS updatedAt FROM stockroom WHERE owner_id=?").bind(owner).first();
+      return reply(row?{...row,document:JSON.parse(row.document)}:{revision:0,updatedAt:null,document:{version:1,items:[],cases:[]}});
+    }
+    if(request.method!=="PUT")return fail("Method not allowed.",405);
+    const origin=request.headers.get("origin");
+    if(request.headers.get("sec-fetch-site")==="cross-site"||(origin&&origin!==url.origin))return fail("Cross-origin writes are not allowed.",403);
+    const body=await readJson(request),doc=body?.document,rev=body?.revision;
+    if(!Number.isInteger(rev)||rev<0||!doc||doc.version!==1||!Array.isArray(doc.items)||!Array.isArray(doc.cases)||doc.items.length>5000||doc.cases.length>1000)return fail("Invalid Stockroom document.",400);
+    const validText=(v,max=1000)=>typeof v==="string"&&v.length<=max;
+    const validID=v=>validText(v,120)&&v.length>0;
+    const unique=values=>new Set(values.map(x=>x.id)).size===values.length;
+    if(!doc.items.every(i=>i&&validID(i.id)&&validText(i.name,250)&&i.name.trim()&&validText(i.category,30)&&validText(i.length,80)&&validText(i.owner,250)&&validText(i.location,250)&&validText(i.caseId,120)&&validText(i.notes)&&Number.isInteger(i.quantity)&&i.quantity>=0&&i.quantity<=100000)||!unique(doc.items)||!doc.cases.every(c=>c&&validID(c.id)&&validText(c.name,250)&&c.name.trim()&&validText(c.location,250)&&validText(c.notes))||!unique(doc.cases))return fail("Invalid Stockroom item or case.",400);
+    const updatedAt=new Date().toISOString(),json=JSON.stringify(doc);
+    const result=rev===0?await db.prepare("INSERT INTO stockroom (owner_id,revision,document,updated_at) VALUES (?,1,?,?) ON CONFLICT(owner_id) DO NOTHING").bind(owner,json,updatedAt).run():await db.prepare("UPDATE stockroom SET revision=revision+1, document=?,updated_at=? WHERE owner_id=? AND revision=?").bind(json,updatedAt,owner,rev).run();
+    if(result.meta.changes!==1)return fail("Stockroom has changed on another device. Reload before editing; your current form is retained.",409);
+    return reply({revision:rev+1,updatedAt,document:doc});
+  }catch(e){if(e.status)return fail(e.message,e.status);console.error("Stockroom API:",e.message);return fail("Stockroom storage unavailable.",500);}
+}

@@ -5,12 +5,13 @@ export function openProjectDb(filename) {
   sqlite.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
   // Apply the same schema migration locally, once.
   sqlite.exec("CREATE TABLE IF NOT EXISTS uplink_migrations (name TEXT PRIMARY KEY)");
-  if(!sqlite.prepare("SELECT name FROM uplink_migrations WHERE name=?").get("0000_shared_projects")){
+  for(const migration of ["0000_shared_projects","0001_stockroom"]){
+    if(sqlite.prepare("SELECT name FROM uplink_migrations WHERE name=?").get(migration))continue;
     sqlite.exec("BEGIN IMMEDIATE");
     try{
-      if(!sqlite.prepare("SELECT name FROM uplink_migrations WHERE name=?").get("0000_shared_projects")){
-        sqlite.exec(readFileSync(new URL("../drizzle/0000_shared_projects.sql",import.meta.url),"utf8"));
-        sqlite.prepare("INSERT INTO uplink_migrations VALUES (?)").run("0000_shared_projects");
+      if(!sqlite.prepare("SELECT name FROM uplink_migrations WHERE name=?").get(migration)){
+        sqlite.exec(readFileSync(new URL("../drizzle/"+migration+".sql",import.meta.url),"utf8"));
+        sqlite.prepare("INSERT INTO uplink_migrations VALUES (?)").run(migration);
       }
       sqlite.exec("COMMIT");
     }catch(e){sqlite.exec("ROLLBACK");throw e;}

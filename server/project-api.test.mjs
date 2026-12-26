@@ -40,3 +40,20 @@ test("shared projects survive restarts, enforce owner access and reject stale sa
     assert.equal((await (await request(db,"GET")).json()).projects.length,1);
   }finally{db.close();rmSync(directory,{recursive:true,force:true});}
 });
+
+test("stockroom persists independently of projects and uses owner-scoped optimistic writes",async()=>{
+  const db=openProjectDb(":memory:");
+  const doc={version:1,items:[{id:"hdmi",name:"HDMI",category:"Cable",quantity:8,length:"5 m",owner:"Company",location:"Closet A / Bin 03",caseId:"box",notes:""}],cases:[{id:"box",name:"Box 03",location:"Closet A",notes:""}]};
+  try{
+    assert.equal((await request(db,"GET","/stockroom",null)).status,401);
+    assert.equal((await (await request(db,"GET","/stockroom")).json()).revision,0);
+    const results=await Promise.all([request(db,"PUT","/stockroom","owner-a",{revision:0,document:doc}),request(db,"PUT","/stockroom","owner-a",{revision:0,document:{...doc,items:[]}})]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+    const r=await (await request(db,"GET","/stockroom")).json();assert.equal(r.revision,1);
+    const put=await request(db,"PUT","/stockroom","owner-a",{revision:1,document:doc});assert.equal(put.status,200);
+    assert.deepEqual((await (await request(db,"GET","/stockroom")).json()).document,doc);
+    assert.equal((await (await request(db,"GET","/stockroom","owner-b")).json()).revision,0);
+    assert.equal((await (await request(db,"GET")).json()).projects.length,0);
+    assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:2,document:doc},{origin:"https://other.test"})).status,403);
+  }finally{db.close();}
+});

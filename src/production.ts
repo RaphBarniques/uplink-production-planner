@@ -1,3 +1,4 @@
+import { emptyLogistics, rowAllocations } from "./logisticsData";
 // Production logistics extension. Project data stays with the schematic, not a separate inventory file.
 import { computeCableSchedule } from "./cableSchedule";
 import type { CableNaming } from "./cableIdFormat";
@@ -112,10 +113,10 @@ export function updateAssignment(data: ProductionData, row: ProductionRow, patch
 const csvSafe = (s: string) => /^[\s]*[=+@-]/.test(s) ? "'" + s : s;
 export function productionCsv(rows: ProductionRow[], data: ProductionData): string {
   return [
-    ["Item","Category","Qty","Length","Estimated length","Source","Source type","Location","Connection / details","Notes","Excluded",...STAGES,"Teardown required"],
+    ["Item","Category","Qty","Length","Estimated length","Source","Source type","Location","Connection / details","Notes","Excluded","Packing containers / storage",...STAGES,"Teardown required"],
     ...rows.map(r => {
       const source = data.sources.find(s => s.id === r.sourceId);
-      return [r.name,r.category,String(r.quantity),r.length,r.estimatedLength ?? "",source?.name ?? "Unassigned",source?.type ?? "",r.location,r.detail,r.notes,r.excluded ? "Yes" : "No",...STAGES.map(s => appliesToStage(r,data,s) ? String(stageProgress(r,s)) : "N/A"),String(appliesToStage(r,data,"teardown") ? stageQuantity(r,"teardown") : 0)];
+      return [r.name,r.category,String(r.quantity),r.length,r.estimatedLength ?? "",source?.name ?? "Unassigned",source?.type ?? "",r.location,r.detail,r.notes,r.excluded ? "Yes" : "No",rowAllocations(r,data.logistics??emptyLogistics()).map(p=>p.quantity+" × "+(data.logistics?.containers.find(c=>c.id===p.containerId)?.name??"Unassigned")+(p.storage?" · "+p.storage:"")).join("; "),...STAGES.map(s => appliesToStage(r,data,s) ? String(stageProgress(r,s)) : "N/A"),String(appliesToStage(r,data,"teardown") ? stageQuantity(r,"teardown") : 0)];
     }),
   ].map(row => csvRow(row.map(csvSafe))).join("\r\n");
 }
