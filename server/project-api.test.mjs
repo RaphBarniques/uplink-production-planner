@@ -82,3 +82,23 @@ test("templates are private immutable snapshots, and polling skips unchanged doc
     assert.deepEqual(new Set(projects.map(x=>x.kind)),new Set(["project","template"]));
   }finally{db.close();}
 });
+
+test("device library is shared per owner, revision checked and deletion markers permanent",async()=>{
+  const db=openProjectDb(":memory:");
+  const endpoint="/device-library",template={id:"custom-camera",label:"Custom camera",deviceType:"custom",ports:[]};
+  const document={version:1,templates:[template],deleted:[]};
+  try{
+    assert.equal((await request(db,"GET",endpoint,null)).status,401);
+    assert.equal((await (await request(db,"GET",endpoint)).json()).revision,0);
+    const results=await Promise.all([request(db,"PUT",endpoint,"owner-a",{revision:0,document}),request(db,"PUT",endpoint,"owner-a",{revision:0,document})]);
+    assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+    assert.deepEqual((await (await request(db,"GET",endpoint)).json()).document,document);
+    assert.equal((await (await request(db,"GET",endpoint,"owner-b")).json()).revision,0);
+    assert.equal((await request(db,"PUT",endpoint,"owner-a",{revision:1,document},{origin:"https://other.test"})).status,403);
+    assert.equal((await request(db,"PUT",endpoint,"owner-a",{revision:1,document:{...document,templates:[]}})).status,400);
+    const removed={version:1,templates:[],deleted:[template.id]};
+    assert.equal((await request(db,"PUT",endpoint,"owner-a",{revision:1,document:removed})).status,200);
+    assert.equal((await request(db,"PUT",endpoint,"owner-a",{revision:2,document})).status,400);
+    assert.deepEqual((await (await request(db,"GET",endpoint)).json()).document,removed);
+  }finally{db.close();}
+});

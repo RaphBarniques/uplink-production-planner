@@ -1,3 +1,4 @@
+import DeviceLibrarySyncIndicator from "./DeviceLibrarySyncIndicator";
 import { useEffect, useState, type FormEvent } from "react";
 import { CATEGORIES, type ProductionCategory } from "../productionData";
 import { logisticsId, stockOwnerOptions, emptyStockroom, lengthMm, type StockOwner, type StockItem, type StockCase } from "../logisticsData";
@@ -51,6 +52,7 @@ export default function StockroomPanel(){
       <label>Item name<input required maxLength={250} value={item.name} onChange={e=>setItem({...item,name:e.target.value})}/></label>
       {["Equipment","Adapter","Cable","Power"].includes(item.category)&&<div className="stock-link-box">
         <strong>Link to schematic</strong>
+        {["Equipment","Adapter"].includes(item.category)&&<DeviceLibrarySyncIndicator/>}
         {["Cable","Power"].includes(item.category)?<>
           <SearchableLinkPicker key={item.id+":cable"} label="Cable type" placeholder="Choose cable type…" value={item.cableKind??""} options={[...new Set([...cableKinds,...(item.cableKind?[item.cableKind]:[])])].map(c=>({id:c,label:c}))} clearLabel="Remove cable type" onChange={kind=>setItem({...item,cableKind:kind||undefined,name:item.name||kind})}/>
           <small className={item.cableKind&&lengthMm(item.length)!==null?"log-ok":"log-muted"}>{item.cableKind&&lengthMm(item.length)!==null?"Linked type: "+item.cableKind+" · "+item.length:"Select the cable type and enter a length with units to match schematic connections."}</small>

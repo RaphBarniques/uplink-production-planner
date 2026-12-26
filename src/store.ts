@@ -1,3 +1,4 @@
+import { deletedDeviceTemplate, markDeviceDeletes } from "./deviceLibraryData";
 import { normalizeSharedProjectLink, type SharedProjectLink } from "./sharedProjects";
 import { defaultProduction, normalizeProduction, type ProductionData } from "./productionData";
 import { create } from "zustand";
@@ -5632,6 +5633,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   },
 
   removeCustomTemplate: (key) => {
+    markDeviceDeletes([key]);
     const updated = withStoredCustomTemplates(get().customTemplates).filter((t) => templateKey(t) !== key);
     const order = withStoredCustomTemplateOrder(get().customTemplateOrder).filter((k) => k !== key);
     const { [key]: _, ...groupAssignments } = get().customTemplateGroupAssignments;
@@ -5641,6 +5643,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   },
 
   clearAllCustomTemplates: () => {
+    markDeviceDeletes(withStoredCustomTemplates(get().customTemplates).map(templateKey));
     set({
       customTemplates: [],
       customTemplateOrder: [],
@@ -6834,7 +6837,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     if (customTypes) importUserTypes(customTypes);
     const existing = withStoredCustomTemplates(get().customTemplates);
     const existingKeys = new Set(existing.map((t) => templateKey(t)));
-    const newTemplates = templates.filter((t) => !existingKeys.has(templateKey(t)));
+    const newTemplates = templates.filter((t) => !existingKeys.has(templateKey(t)) && !deletedDeviceTemplate(templateKey(t)));
     if (newTemplates.length > 0) {
       const merged = [...existing, ...newTemplates];
       const order = [...withStoredCustomTemplateOrder(get().customTemplateOrder), ...newTemplates.map((t) => templateKey(t))];
@@ -8044,7 +8047,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     if (data.customTemplates?.length) {
       const existing = withStoredCustomTemplates(get().customTemplates);
       const existingKeys = new Set(existing.map((t) => templateKey(t)));
-      const newTemplates = data.customTemplates.filter((t) => !existingKeys.has(templateKey(t)));
+      const newTemplates = data.customTemplates.filter((t) => !existingKeys.has(templateKey(t)) && !deletedDeviceTemplate(templateKey(t)));
       if (newTemplates.length > 0) {
         const merged = [...existing, ...newTemplates];
         set({ customTemplates: merged });
@@ -9405,6 +9408,21 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     set({ resizeGuides: guides });
   },
 }));
+
+/** Apply the confirmed shared library without changing device instances on the canvas. */
+export function applySyncedDeviceLibrary(templates: DeviceTemplate[]): void {
+  const meta = loadCustomTemplateMeta(templates);
+  const keys = new Set(templates.map(templateKey));
+  meta.order = [...meta.order.filter(id => keys.has(id)), ...templates.map(templateKey).filter(id => !meta.order.includes(id))];
+  meta.groupAssignments = Object.fromEntries(Object.entries(meta.groupAssignments).filter(([id])=>keys.has(id)));
+  // Unlike normal offline saves, do not acknowledge a remote sync if local storage failed.
+  localStorage.setItem(TEMPLATES_KEY, JSON.stringify(templates));
+  saveCustomTemplateMeta(meta);
+  useSchematicStore.setState({customTemplates:templates,customTemplateOrder:meta.order,customTemplateGroupAssignments:meta.groupAssignments});
+}
+export function currentLocalDeviceTemplates(): DeviceTemplate[] {
+  return withStoredCustomTemplates(useSchematicStore.getState().customTemplates);
+}
 
 /** Re-read the custom device library (templates + groups/order) from localStorage. */
 export function reloadCustomTemplatesFromStorage(): void {

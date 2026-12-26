@@ -12,7 +12,8 @@ import { projectApi } from "./project-api.mjs";
 const fixture={version:44,name:"LAN event",nodes:[],edges:[],production:{version:1,manualItems:[],issues:[],assignments:{},sources:[]}};
 const id="01234567-89ab-cdef-0123-456789abcdef";
 const stockroom={revision:3,updatedAt:"2026-12-25T00:00:00Z",document:{version:1,items:[{id:"hdmi",name:"HDMI cable",category:"Cable",quantity:5,length:"10m",owner:"Company",location:"Closet",caseId:"",notes:""}],cases:[]}};
-const backup={format:"uplink-workspace",version:1,exportedAt:"2026-12-25T00:00:00Z",projects:[{id,revision:5,kind:"template",name:fixture.name,updatedAt:"2026-12-25T00:00:00Z",document:fixture}],stockroom};
+const deviceLibrary={revision:2,updatedAt:"2026-12-25T00:00:00Z",document:{version:1,templates:[{id:"custom-a",label:"My camera",deviceType:"custom",ports:[]}],deleted:["custom-old"]}};
+const backup={format:"uplink-workspace",version:1,exportedAt:"2026-12-25T00:00:00Z",projects:[{id,revision:5,kind:"template",name:fixture.name,updatedAt:"2026-12-25T00:00:00Z",document:fixture}],stockroom,deviceLibrary};
 test("login validates credentials, rate-limits failures, applies secure cookie and rejects cross-origin writes",async()=>{
  let time=1000;
  const auth=createAuth({username:"uplink",password:"testing-unique-password",publicOrigin:"https://planner.example",now:()=>time});
@@ -34,6 +35,7 @@ test("portable restore preserves revisions and owner, refuses nonempty DB, and l
  const dir=mkdtempSync(join(tmpdir(),"uplink-restore-")),path=join(dir,"app.sqlite"),snapshot=join(dir,"backup.sqlite");
  try{
   assert.equal(restoreWorkspace(backup,path),1);
+  const {deviceLibrary:_,...legacy}=backup;assert.equal(restoreWorkspace(legacy,join(dir,"legacy.sqlite")),1);
   assert.throws(()=>restoreWorkspace(backup,path),/not empty/);
   assert.throws(()=>restoreWorkspace({...backup,projects:[backup.projects[0],backup.projects[0]]},join(dir,"bad.sqlite")),/duplicate/);
   assert.equal(existsSync(join(dir,"bad.sqlite")),false);
@@ -43,10 +45,11 @@ test("portable restore preserves revisions and owner, refuses nonempty DB, and l
    const p=await (await get("/"+id)).json();assert.equal(p.kind,"template");assert.equal(p.revision,5);assert.deepEqual(p.document,fixture);
    assert.equal((await get("/"+id,"someone-else")).status,404);
    assert.deepEqual(await (await get("/stockroom")).json(),stockroom);
+   assert.deepEqual(await (await get("/device-library")).json(),deviceLibrary);
    const ix=await (await get("/backup-index")).json();assert.equal(ix.projects.length,1);assert.equal(ix.projects[0].id,id);assert.equal((await (await get("/backup-index","someone-else")).json()).projects.length,0);
    backupSqlite(path,snapshot);
    assert.throws(()=>backupSqlite(path,snapshot),/already exists/);
-   const copy=openProjectDb(snapshot);try{assert.equal((await copy.prepare("SELECT revision FROM shared_projects WHERE id=?").bind(id).first()).revision,5);}finally{copy.close();}
+   const copy=openProjectDb(snapshot);try{assert.equal((await copy.prepare("SELECT revision FROM shared_projects WHERE id=?").bind(id).first()).revision,5);assert.equal((await copy.prepare("SELECT revision FROM device_library WHERE owner_id=?").bind("selfhost-owner").first()).revision,2);}finally{copy.close();}
   }finally{db.close();}
  }finally{rmSync(dir,{recursive:true,force:true});}
 });

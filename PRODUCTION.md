@@ -1,4 +1,4 @@
-# EasySchematic — Uplink production extension (v1.1.3)
+# EasySchematic — Uplink production extension (v1.1.4)
 
 Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
 
@@ -60,3 +60,7 @@ Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112
 Choose **Link to schematic** when editing Stockroom equipment: select a device model or cable type and measured length. The Owner dropdown reuses existing Stockroom names and owned sources from the active project; new company/personal owners are saved with your equipment for future use. Other event sources remain project-specific.
 
 Link pickers search the full cable type and device model library and project Stockroom. Select a matching result to retain its stable identity; short result lists can be narrowed by typing.
+
+
+### Shared custom device library
+User Templates (Create New Device → Save as User Template) now automatically synchronize independently of projects through the same private database. Existing browser templates merge on first connection; templates embedded in older projects are also imported when those projects are opened. Open the app on each device that has legacy local templates once to migrate them. Deletion markers prevent stale copies from resurrecting removed templates. Concurrent edits to one template preserve differing device edits as recovered copies; existing schematic instances and Stockroom model snapshots are not rewritten. Library organization (groups/order) remains local to each browser. Referenced custom signal/connector definitions are carried with the library; unrelated user-defined types remain local. The global library is included in workspace backups; older backups remain restorable. Changes made offline retry on reconnect.

@@ -1,3 +1,4 @@
+import DeviceLibrarySyncIndicator from "./DeviceLibrarySyncIndicator";
 import UpdatePill from "./UpdatePill";
 import BackupPanel from "./BackupPanel";
 import StockroomPanel from "./StockroomPanel";
@@ -64,9 +65,10 @@ export default function ProjectDashboard(){
   const visible=projects.filter(p=>(p.kind??"project")===view);
   const filtered=visible.filter(p=>p.name.toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="project-home">
-    <header className="project-home-header"><div className="project-brand"><img src="/favicon.svg" alt=""/><span>Uplink <small>Production Planner · v1.1.3</small></span></div><div className="project-actions"><button onClick={()=>{setStockroom(false);setBackups(v=>!v);}}>Backups</button><button onClick={()=>setStockroom(v=>!v)}>{stockroom?"Projects":"Stockroom"}</button>{!stockroom&&<button className="project-primary" onClick={()=>{setCopyJob(null);setCreating(v=>!v);}} disabled={working}>+ New project</button>}</div></header>
+    <header className="project-home-header"><div className="project-brand"><img src="/favicon.svg" alt=""/><span>Uplink <small>Production Planner · v1.1.4</small></span></div><div className="project-actions"><button onClick={()=>{setStockroom(false);setBackups(v=>!v);}}>Backups</button><button onClick={()=>setStockroom(v=>!v)}>{stockroom?"Projects":"Stockroom"}</button>{!stockroom&&<button className="project-primary" onClick={()=>{setCopyJob(null);setCreating(v=>!v);}} disabled={working}>+ New project</button>}</div></header>
     <UpdatePill/>
     <main className="project-home-main">
+      <DeviceLibrarySyncIndicator/>
       {stockroom?<StockroomPanel/>:<>
       <h1>Projects</h1>
       {backups&&<BackupPanel onClose={()=>setBackups(false)}/>}

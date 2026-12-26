@@ -1,14 +1,16 @@
+import {loadDeviceLibrary} from "./deviceLibraryApi";
+import type {DeviceLibraryRecord} from "./deviceLibraryData";
 import { backupIndexPage, readSharedProject, type SharedProjectMeta, type SharedProject } from "./sharedProjects";
 import { loadStockroom, type StockroomRecord } from "./stockroomApi";
 const maxBytes=50*1024*1024;
-export interface WorkspaceBackup {format:"uplink-workspace";version:1;exportedAt:string;projects:SharedProject[];stockroom:StockroomRecord}
+export interface WorkspaceBackup {format:"uplink-workspace";version:1;exportedAt:string;projects:SharedProject[];stockroom:StockroomRecord;deviceLibrary:DeviceLibraryRecord}
 export async function exportWorkspaceBackup(progress:(message:string)=>void):Promise<WorkspaceBackup>{
   async function index(){
     const records:SharedProjectMeta[]=[];let cursor="";
     for(;;){const page=await backupIndexPage(cursor);records.push(...page.projects);if(!page.next)return records;if(page.next===cursor)throw new Error("Invalid backup cursor.");cursor=page.next;}
   }
-  const first=await index(),stockroom=await loadStockroom(),projects:SharedProject[]=[];
-  let bytes=new Blob([JSON.stringify(stockroom)]).size;
+  const first=await index(),stockroom=await loadStockroom(),deviceLibrary=await loadDeviceLibrary(),projects:SharedProject[]=[];
+  let bytes=new Blob([JSON.stringify(stockroom),JSON.stringify(deviceLibrary)]).size;
   for(const meta of first){
     progress("Downloading "+(projects.length+1)+" / "+first.length+" projects…");
     const p=await readSharedProject(meta.id);
@@ -18,9 +20,9 @@ export async function exportWorkspaceBackup(progress:(message:string)=>void):Pro
     projects.push(p);
   }
   progress("Verifying revisions…");
-  const last=await index(),currentStock=await loadStockroom();
-  if(JSON.stringify(first.map(p=>[p.id,p.revision]))!==JSON.stringify(last.map(p=>[p.id,p.revision]))||currentStock.revision!==stockroom.revision)throw new Error("Workspace changed during export. Try again when edits have synchronized.");
-  return {format:"uplink-workspace",version:1,exportedAt:new Date().toISOString(),projects,stockroom};
+  const last=await index(),currentStock=await loadStockroom(),currentLibrary=await loadDeviceLibrary();
+  if(JSON.stringify(first.map(p=>[p.id,p.revision]))!==JSON.stringify(last.map(p=>[p.id,p.revision]))||currentStock.revision!==stockroom.revision||currentLibrary.revision!==deviceLibrary.revision)throw new Error("Workspace changed during export. Try again when edits have synchronized.");
+  return {format:"uplink-workspace",version:1,exportedAt:new Date().toISOString(),projects,stockroom,deviceLibrary};
 }
 export function downloadWorkspaceBackup(backup:WorkspaceBackup){
   const url=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:"application/json"}));

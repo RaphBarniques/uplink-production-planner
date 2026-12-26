@@ -1,3 +1,4 @@
+import {emptyDeviceLibrary,validDeviceLibrary} from "./device-library.mjs";
 // Identical API semantics on D1 (Sites) and on self-hosted SQLite.
 const ROOT = "/api/uplink/projects";
 const MAX = 1500000;
@@ -25,6 +26,7 @@ export async function projectApi(request,db,owner) {
   const url=new URL(request.url);
   if(!owner)return fail("Sign in to access shared projects.",401);
   if(!db)return fail("Shared storage is not configured.",503);
+  if(url.pathname===ROOT+"/device-library")return deviceLibraryApi(request,db,owner);
   if(url.pathname===ROOT+"/stockroom")return stockroomApi(request,db,owner);
   if(url.pathname===ROOT+"/backup-index"){
     if(request.method!=="GET")return fail("Method not allowed.",405);
@@ -109,4 +111,30 @@ async function stockroomApi(request,db,owner){
     if(result.meta.changes!==1)return fail("Stockroom has changed on another device. Reload before editing; your current form is retained.",409);
     return reply({revision:rev+1,updatedAt,document:doc});
   }catch(e){if(e.status)return fail(e.message,e.status);console.error("Stockroom API:",e.message);return fail("Stockroom storage unavailable.",500);}
+}
+
+async function deviceLibraryApi(request,db,owner){
+  const url=new URL(request.url);
+  try{
+    if(request.method==="GET"){
+      const row=await db.prepare("SELECT revision, document, updated_at AS updatedAt FROM device_library WHERE owner_id=?").bind(owner).first();
+      return reply(row?{...row,document:JSON.parse(row.document)}:{revision:0,updatedAt:null,document:emptyDeviceLibrary()});
+    }
+    if(request.method!=="PUT")return fail("Method not allowed.",405);
+    const origin=request.headers.get("origin");
+    if(request.headers.get("sec-fetch-site")==="cross-site"||(origin&&origin!==url.origin))return fail("Cross-origin writes are not allowed.",403);
+    const body=await readJson(request),doc=body?.document,rev=body?.revision;
+    if(!Number.isSafeInteger(rev)||rev<0||!validDeviceLibrary(doc))return fail("Invalid device library.",400);
+    // Deletion markers are permanent: stale project archives must never revive them.
+    const current=await db.prepare("SELECT revision,document FROM device_library WHERE owner_id=?").bind(owner).first();
+    if((current?.revision??0)!==rev)return fail("Device library changed. Retry synchronization.",409);
+    if(current){
+      const previous=JSON.parse(current.document);
+      if(previous.deleted.some(id=>!doc.deleted.includes(id))||previous.templates.some(t=>!doc.templates.some(n=>(n.id??n.deviceType)===(t.id??t.deviceType))&&!doc.deleted.includes(t.id??t.deviceType)))return fail("Deletion markers must be retained.",400);
+    }
+    const updatedAt=new Date().toISOString(),json=JSON.stringify(doc);
+    const result=rev===0?await db.prepare("INSERT INTO device_library (owner_id,revision,document,updated_at) VALUES (?,1,?,?) ON CONFLICT(owner_id) DO NOTHING").bind(owner,json,updatedAt).run():await db.prepare("UPDATE device_library SET revision=revision+1, document=?,updated_at=? WHERE owner_id=? AND revision=?").bind(json,updatedAt,owner,rev).run();
+    if(result.meta.changes!==1)return fail("Device library changed. Retry synchronization.",409);
+    return reply({revision:rev+1,updatedAt,document:doc});
+  }catch(e){if(e.status)return fail(e.message,e.status);console.error("Device library API:",e.message);return fail("Device library storage unavailable.",500);}
 }

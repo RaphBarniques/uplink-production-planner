@@ -1,3 +1,4 @@
+import { startDeviceLibrarySync } from "./deviceLibrarySync";
 import { create } from "zustand";
 import { useSchematicStore } from "./store";
 import { createSharedProject, readSharedProject, readSharedProjectIfChanged, updateSharedProject, SharedProjectError, type SharedProjectMeta, type SharedProjectLink } from "./sharedProjects";
@@ -7,7 +8,9 @@ import type { SchematicFile } from "./types";
 
 // Stable, compact fingerprint of the document, excluding render-only node fields.
 export function fingerprint(doc:SchematicFile):string {
-  const normalized={...doc,nodes:doc.nodes.map(n=>{
+  // Account-wide library changes are not schematic edits. Project archives still embed templates.
+  const {customTemplates: _library, ...project}=doc;
+  const normalized={...project,nodes:doc.nodes.map(n=>{
     const copy={...n} as Record<string,unknown>;
     for(const k of ["selected","dragging","measured","resizing","positionAbsolute"])delete copy[k];
     return copy;
@@ -145,10 +148,11 @@ function schedule(){if(timer)clearTimeout(timer);timer=setTimeout(()=>{timer=und
 export function startProjectSync(){
   if(started)return ()=>{};
   started=true;
+  const stopLibrary=startDeviceLibrarySync();
   const unsub=store.subscribe((s,p)=>{
     if(s.sharedProject!==p.sharedProject||s.docSeq!==p.docSeq){if(!s.sharedProject)setStatus("local");schedule();return;}
     // Store mutations are debounced, including inventory checklist and diagram edits.
-    if(s.sharedProject && (s.nodes!==p.nodes||s.edges!==p.edges||s.production!==p.production||s.schematicName!==p.schematicName||s.pages!==p.pages||s.ownedGear!==p.ownedGear||s.bundles!==p.bundles||s.roomDistances!==p.roomDistances||s.distanceSettings!==p.distanceSettings||s.customTemplates!==p.customTemplates)){if(useSyncStatus.getState().status==="saved")setStatus("saving");schedule();}
+    if(s.sharedProject && (s.nodes!==p.nodes||s.edges!==p.edges||s.production!==p.production||s.schematicName!==p.schematicName||s.pages!==p.pages||s.ownedGear!==p.ownedGear||s.bundles!==p.bundles||s.roomDistances!==p.roomDistances||s.distanceSettings!==p.distanceSettings)){if(useSyncStatus.getState().status==="saved")setStatus("saving");schedule();}
   });
   const tick=()=>{if(!pending&&store.getState().sharedProject&&document.visibilityState==="visible")void syncNow();};
   const online=()=>tick();
@@ -157,6 +161,6 @@ export function startProjectSync(){
   window.addEventListener("online",online);window.addEventListener("offline",offline);
   window.addEventListener("focus",tick);document.addEventListener("visibilitychange",tick);
   tick();
-  return ()=>{started=false;unsub();clearInterval(interval);if(timer)clearTimeout(timer);timer=undefined;window.removeEventListener("online",online);window.removeEventListener("offline",offline);window.removeEventListener("focus",tick);document.removeEventListener("visibilitychange",tick);};
+  return ()=>{started=false;stopLibrary();unsub();clearInterval(interval);if(timer)clearTimeout(timer);timer=undefined;window.removeEventListener("online",online);window.removeEventListener("offline",offline);window.removeEventListener("focus",tick);document.removeEventListener("visibilitychange",tick);};
 }
 export function syncLabel(status:Status){return {local:"Local draft",saved:"Synced",saving:"Saving…",offline:"Offline · local changes",conflict:"Sync conflict",error:"Sync failed"}[status];}
