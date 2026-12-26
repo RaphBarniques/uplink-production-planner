@@ -1,3 +1,4 @@
+import { normalizeSharedProjectLink, type SharedProjectLink } from "./sharedProjects";
 import { defaultProduction, normalizeProduction, type ProductionData } from "./productionData";
 import { create } from "zustand";
 import {
@@ -1083,6 +1084,8 @@ interface SchematicState {
   importCustomTemplates: (templates: DeviceTemplate[], customTypes?: CustomTypeDefs) => void;
 
   // Cloud storage
+  sharedProject: SharedProjectLink | null;
+  setSharedProject: (link: SharedProjectLink|null) => void;
   cloudSchematicId: string | null;
   cloudSavedAt: string | null;
   setCloudSchematicId: (id: string | null) => void;
@@ -1414,6 +1417,7 @@ function differentDocument() {
   return {
     loadSeq: loadSeq + 1,
     docSeq: docSeq + 1,
+    sharedProject: null,
     undoSize: 0,
     redoSize: 0,
     editingNodeId: null,
@@ -2930,6 +2934,8 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
   appDefaultStubLabelMode: loadAppDefaultStubLabelMode(),
   defaultStubLabelMode: undefined,
   cableIdMap: {},
+  sharedProject: null,
+  setSharedProject: (link) => { set({sharedProject:link}); get().saveToLocalStorage(); },
   cloudSchematicId: null,
   cloudSavedAt: null,
   fileHandle: null,
@@ -7671,6 +7677,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
     };
     // Persist cloud identity alongside autosave (not part of SchematicFile export)
     const blob: Record<string, unknown> = { ...data };
+    if (state.sharedProject) blob.sharedProject = state.sharedProject;
     if (state.cloudSchematicId) {
       blob.cloudSchematicId = state.cloudSchematicId;
       blob.cloudSavedAt = state.cloudSavedAt ?? undefined;
@@ -7899,6 +7906,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
         roomDistances: data.roomDistances ?? undefined,
         distanceSettings: data.distanceSettings ?? undefined,
         // Restore cloud identity from autosave (not part of SchematicFile)
+        sharedProject: normalizeSharedProjectLink(parsed.sharedProject),
         cloudSchematicId: parsed.cloudSchematicId ?? null,
         cloudSavedAt: parsed.cloudSavedAt ?? null,
         loadSeq: get().loadSeq + 1,

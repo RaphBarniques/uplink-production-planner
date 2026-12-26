@@ -138,3 +138,18 @@
 .prod-issue-card-actions button{min-height:44px}
 .prod-issue-heading button{font-size:13px}
 }
+.prod-shared h2{font-size:18px;font-weight:650;color:var(--color-text-heading);margin-bottom:6px}
+.prod-shared-current{border:1px solid var(--color-border);border-radius:9px;padding:15px;margin:15px 0;display:flex;flex-direction:column;gap:6px}
+.prod-shared-current strong,.prod-shared-row strong{overflow-wrap:anywhere;color:var(--color-text-heading)}
+.prod-shared-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.prod-shared-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border-bottom:1px solid var(--color-border)}
+.prod-shared-row>div{min-width:0}.prod-shared-row small{display:block;margin-top:3px}
+.prod-sync-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--color-border);border-radius:8px;margin-bottom:12px}
+.prod-sync-banner small,.prod-sync-error small{display:block;margin-top:4px}
+.prod-sync-error{padding:12px;margin:10px 0;border-radius:7px;border:1px solid #b45309;color:var(--color-text);background:var(--color-surface)}
+.prod-sync-message{margin:10px 0;color:var(--color-text)}
+@media(max-width:767px){
+.prod-tabs{gap:13px}.prod-tabs button{font-size:13px}
+.prod-shared-actions button{min-height:44px;flex:1 1 auto}
+.prod-shared-row button,.prod-sync-banner button{min-height:44px}
+}

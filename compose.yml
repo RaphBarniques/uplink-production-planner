@@ -4,5 +4,12 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "8080:80"
+      - "${UPLINK_BIND:-127.0.0.1}:8080:8080"
+    environment:
+      UPLINK_USERNAME: ${UPLINK_USERNAME:-uplink}
+      UPLINK_PASSWORD: ${UPLINK_PASSWORD:?Set UPLINK_PASSWORD in .env or Portainer}
+    volumes:
+      - uplink-projects:/data
     restart: unless-stopped
+volumes:
+  uplink-projects:

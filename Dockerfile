@@ -1,15 +1,17 @@
-# Build stage
-FROM node:lts-bookworm AS builder
+FROM node:24-bookworm AS builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY patches ./patches
 RUN npm ci --legacy-peer-deps
 COPY . .
-RUN npm run build && tar --exclude=node_modules --exclude=dist --exclude=.git --exclude=production-source.tar.gz -czf dist/production-source.tar.gz .
-
-# Production stage
-FROM nginx:bookworm
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=builder /app/dist /usr/share/nginx/html
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
+RUN npm run build && tar --exclude=node_modules --exclude=dist --exclude=.git --exclude=.openai --exclude=production-source.tar.gz -czf dist/production-source.tar.gz .
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY --from=builder /app/dist ./dist
+COPY server ./server
+COPY drizzle ./drizzle
+RUN mkdir -p /data && chown node:node /data
+USER node
+ENV PORT=8080 UPLINK_DB=/data/projects.sqlite UPLINK_STATIC=/app/dist
+EXPOSE 8080
+CMD ["node","server/selfhost.mjs"]

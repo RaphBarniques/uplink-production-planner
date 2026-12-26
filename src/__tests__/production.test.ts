@@ -239,3 +239,17 @@ describe("Equipment issue log",()=>{
     expect(store.getState().production.issues).toHaveLength(0);
   });
 });
+
+it("keeps shared project identity separate from exported diagrams and resets when opening a different document",()=>{
+  store.getState().newSchematic();
+  const link={id:"11111111-2222-4333-8444-555555555555",revision:3,updatedAt:"2026-12-25T18:00:00Z"};
+  store.getState().setSharedProject(link);
+  expect(store.getState().sharedProject).toEqual(link);
+  const file=store.getState().exportToJSON();
+  expect(file).not.toHaveProperty("sharedProject");
+  store.getState().importFromJSON(file);
+  expect(store.getState().sharedProject).toBeNull();
+  store.getState().setSharedProject(link);
+  store.getState().newSchematic();
+  expect(store.getState().sharedProject).toBeNull();
+});
