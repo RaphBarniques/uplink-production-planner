@@ -3,11 +3,13 @@ import { createPortal } from "react-dom";
 import { useSchematicStore, cableNamingOptions } from "../store";
 import { cableScheduleEditPatches } from "../cableScheduleEdit";
 import { bulkConnectionPatchTargets } from "../connectionMenu";
-import { appliesToStage, groupChecklistRows, setGroupProgress, stageQuantity, stageProgress, CATEGORIES, productionCsv, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
+import { checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, CATEGORIES, productionCsv, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
 import "./ProductionDialog.css";
 
 const STAGE_LABELS = {packing:"Packing",setup:"Setup / unpacking",teardown:"Teardown",return:"Return"};
 type Tab = "inventory" | "checklist" | "sources";
+type Grouping = "category" | "source" | "location";
+const DEFAULT_GROUPING: Record<ProductionStage, Grouping> = {packing:"source",setup:"location",teardown:"location",return:"source"};
 const blankManual = (): ManualProductionItem => ({id: "",name:"",category:"Accessory",quantity:1,length:"",location:"",notes:""});
 const newId = () => typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
 
@@ -26,7 +28,10 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const [search,setSearch] = useState("");
   const [sourceFilter,setSourceFilter] = useState("all");
   const [category,setCategory] = useState("all");
-  const [group,setGroup] = useState<"category"|"source"|"location">("category");
+  const [inventoryGroup,setInventoryGroup] = useState<Grouping>("category");
+  const [stageGrouping,setStageGrouping] = useState<Record<ProductionStage,Grouping>>(DEFAULT_GROUPING);
+  const group = tab==="checklist"?stageGrouping[stage]:inventoryGroup;
+  const setGroup = (next:Grouping) => tab==="checklist"?setStageGrouping(old=>({...old,[stage]:next})):setInventoryGroup(next);
   const [hideDone,setHideDone] = useState(false);
   const [manual,setManual] = useState<ManualProductionItem|null>(null);
   const [sourceName,setSourceName] = useState("");
@@ -38,17 +43,26 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const sourceLabel = (id:string) => data.sources.find(s=>s.id===id)?.name ?? "Unassigned";
   const update = (row:ProductionRow, patch: Parameters<typeof updateAssignment>[2]) => setProduction(updateAssignment(useSchematicStore.getState().production,row,patch));
   const active = rows.filter(r=>!r.excluded);
-  const stageRows = active.filter(r=>appliesToStage(r,data,stage));
+  const stages = useMemo(()=>checklistStages(rows,data),[rows,data]);
+  const summary = stages[stage];
+  const stageRows = summary.rows;
   const relevant = tab === "checklist" ? stageRows : rows;
   const filtered = relevant.filter(r => (!search || [r.name,r.detail,r.location,r.notes,sourceLabel(r.sourceId),r.length].join(" ").toLowerCase().includes(search.toLowerCase())) && (sourceFilter==="all" || r.sourceId===sourceFilter) && (category==="all" || r.category===category));
   const displayRows = filtered;
-  const total = filtered.reduce((n,r)=>n+stageQuantity(r,stage),0);
-  const done = filtered.reduce((n,r)=>n+stageProgress(r,stage),0);
-  const grouped = new Map<string,ProductionRow[]>();
+  const filteredSummary = summarizeChecklist(filtered,stage);
+  const hasFilters = Boolean(search || sourceFilter!=="all" || category!=="all");
+  const clearFilters = () => {setSearch("");setSourceFilter("all");setCategory("all");};
+  const grouped = new Map<string,{label:string;rows:ProductionRow[]}>();
   for(const r of displayRows) {
-    const key = group==="source" ? sourceLabel(r.sourceId) : group==="location" ? (r.location || "No location") : r.category;
-    grouped.set(key,[...(grouped.get(key)??[]),r]);
+    const label = group==="source" ? sourceLabel(r.sourceId) : group==="location" ? (r.location || "No location") : r.category;
+    const key = group==="source" ? r.sourceId : label;
+    const existing = grouped.get(key);
+    if(existing) existing.rows.push(r); else grouped.set(key,{label,rows:[r]});
   }
+  const groupEntries = [...grouped].map(([key,entry])=>({
+    key,...entry,summary:summarizeChecklist(entry.rows,stage),
+    checklist:tab==="checklist"?visibleChecklistGroups(entry.rows,stage,hideDone):[],
+  })).filter(entry=>tab!=="checklist" || entry.checklist.length>0).sort((a,b)=>a.label.localeCompare(b.label));
   const selectedRows = displayRows.filter(r=>selected.has(r.id));
   const setCount=(rs:ProductionRow[],n:number)=>setProduction(setGroupProgress(useSchematicStore.getState().production,rs,stage,n));
   const download=()=>{
@@ -100,22 +114,33 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
           <div className="prod-source-list">{data.sources.map(s=><div className="prod-source-row" key={s.id}><div><strong>{s.name}</strong><small>{s.type} · {rows.filter(r=>r.sourceId===s.id).reduce((n,r)=>n+r.quantity,0)} items</small></div><button onClick={()=>{setEditingSource(s.id);setSourceName(s.name);setSourceType(s.type);}}>Edit</button><button onClick={()=>{if(rows.some(r=>r.sourceId===s.id)){window.alert("Reassign the equipment first.");return;}if(window.confirm("Delete "+s.name+"?"))setProduction({...data,sources:data.sources.filter(x=>x.id!==s.id)});}}>Remove</button></div>)}</div>
         </>:<>
           {tab==="inventory"?<div className="prod-metrics"><div><span>Required items</span><strong>{active.reduce((n,r)=>n+r.quantity,0)}</strong></div><div><span>Unassigned</span><strong>{active.filter(r=>!r.sourceId).reduce((n,r)=>n+r.quantity,0)}</strong></div><div><span>Manual items</span><strong>{data.manualItems.reduce((n,r)=>n+r.quantity,0)}</strong></div></div>:
-          <div className="prod-progress"><div className="prod-stage-tabs">{STAGES.map(s=><button key={s} aria-pressed={s===stage} onClick={()=>setStage(s)}>{STAGE_LABELS[s]}</button>)}</div><div className="prod-progress-text"><strong>{done} / {total} items</strong><span>{total?Math.round(done/total*100):0}%</span></div><progress max={total||1} value={done}/>{stage==="teardown"&&<p className="prod-muted">Only quantities marked unpacked in Setup / unpacking are included. Items left packed remain on the Return checklist.</p>}</div>}
+          <div className="prod-progress">
+            <nav className="prod-stage-tabs" aria-label="Checklist phase">{STAGES.map(s=>{
+              const phase=stages[s];
+              return <button key={s} aria-pressed={s===stage} onClick={()=>setStage(s)}><strong>{STAGE_LABELS[s]}</strong><span>{phase.total===0?(s==="teardown"?"Nothing unpacked":"Not required"):phase.done===phase.total?"✓ Complete":phase.done+" / "+phase.total}</span><span className="prod-stage-meter"><span style={{width:(phase.total?phase.done/phase.total*100:0)+"%"}}/></span></button>;
+            })}</nav>
+            <div className="prod-progress-text"><strong>{summary.done} / {summary.total} completed</strong><span className={summary.total>0&&summary.remaining===0?"prod-complete-text":""}>{summary.remaining} remaining</span></div>
+            <progress aria-label={STAGE_LABELS[stage]+" overall progress"} max={summary.total||1} value={summary.done}/>
+            {stage==="teardown"&&<p className="prod-muted prod-stage-hint">Only items marked unpacked in Setup / unpacking need teardown. Unused packed items still need to be returned.</p>}
+          </div>}
           <div className="prod-toolbar">
             <input aria-label="Search items" type="search" placeholder="Search equipment, cables, rooms…" value={search} onChange={e=>setSearch(e.target.value)}/>
             <select aria-label="Filter by source" value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)}><option value="all">All sources</option><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
             <select aria-label="Filter by category" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select>
-            <select aria-label="Group by" value={group} onChange={e=>setGroup(e.target.value as typeof group)}><option value="category">Group by category</option><option value="source">Group by source</option><option value="location">Group by location</option></select>
-            {tab==="inventory"?<button className="prod-primary" onClick={()=>setManual(blankManual())}>+ Add item</button>:<label className="prod-check-label"><input type="checkbox" checked={hideDone} onChange={e=>setHideDone(e.target.checked)}/> Hide completed</label>}
+            <select aria-label="Group by" value={group} onChange={e=>setGroup(e.target.value as Grouping)}><option value="category">Group by category</option><option value="source">Group by source</option><option value="location">Group by location</option></select>
+            {tab==="inventory"?<button className="prod-primary" onClick={()=>setManual(blankManual())}>+ Add item</button>:<div className="prod-check-view" role="group" aria-label="Checklist view"><button aria-pressed={!hideDone} onClick={()=>setHideDone(false)}>All items</button><button aria-pressed={hideDone} onClick={()=>setHideDone(true)}>Remaining</button></div>}
           </div>
+          {hasFilters&&<div className="prod-filter-summary"><span>{tab==="checklist"?filteredSummary.remaining+" remaining of "+filteredSummary.total+" matching items":filtered.reduce((n,r)=>n+r.quantity,0)+" matching items"}</span><button onClick={clearFilters}>Clear filters</button></div>}
           {tab==="inventory"&&<div className="prod-bulk"><label className="prod-check-label"><input type="checkbox" checked={displayRows.length>0 && displayRows.every(r=>selected.has(r.id))} onChange={e=>setSelected(e.target.checked?new Set(displayRows.map(r=>r.id)):new Set())}/> Select visible</label>{selectedRows.length>0&&<><span>{selectedRows.length} selected</span><select aria-label="Bulk source" value={bulkSource} onChange={e=>setBulkSource(e.target.value)}><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><button onClick={()=>{let next=data;for(const r of selectedRows)next=updateAssignment(next,r,{sourceId:bulkSource});setProduction(next);setSelected(new Set());}}>Assign source</button></>}</div>}
           {manual&&<form onSubmit={saveManual} className="prod-manual"><h2>{manual.id?"Edit manual item":"Add standalone item"}</h2><div className="prod-form-grid"><label>Item<input required value={manual.name} onChange={e=>setManual({...manual,name:e.target.value})}/></label><label>Category<select value={manual.category} onChange={e=>setManual({...manual,category:e.target.value as ProductionCategory})}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label><label>Quantity<input required type="number" min="1" max="100000" step="1" value={manual.quantity} onChange={e=>setManual({...manual,quantity:Number(e.target.value)})}/></label><label>Length (optional)<input value={manual.length} placeholder="10 m" onChange={e=>setManual({...manual,length:e.target.value})}/></label><label>Location<input value={manual.location} onChange={e=>setManual({...manual,location:e.target.value})}/></label><label>Notes<input value={manual.notes} onChange={e=>setManual({...manual,notes:e.target.value})}/></label></div><div className="prod-head-actions"><button className="prod-primary" type="submit">Save item</button><button type="button" onClick={()=>setManual(null)}>Cancel</button></div></form>}
-          {displayRows.length===0&&<div className="prod-empty">{rows.length===0?"Add equipment to the schematic or add a standalone item.":tab==="checklist"&&stage==="teardown"&&stageRows.length===0?"Nothing to tear down yet. Mark items as unpacked in Setup / unpacking.":"No matching items."}</div>}
-          {[...grouped].sort(([a],[b])=>a.localeCompare(b)).map(([key,rs])=><section className="prod-group" key={key}><h2>{key}<span>{rs.reduce((n,r)=>n+(tab==="checklist"?stageQuantity(r,stage):r.quantity),0)} items</span></h2>
+          {groupEntries.length===0&&<div className="prod-empty">
+            {rows.length===0?"Add equipment to the schematic or add a standalone item.":tab==="checklist"&&stageRows.length===0?(stage==="teardown"?"Nothing to tear down yet. Mark items as unpacked in Setup / unpacking.":"No items required for this phase."):displayRows.length===0?"No matching items.":hideDone&&tab==="checklist"?<><strong>{hasFilters?"No remaining matching items.":"All items completed."}</strong><button onClick={()=>setHideDone(false)}>Show completed</button></>:"No matching items."}
+          </div>}
+          {groupEntries.map(({key,label,rows:rs,summary:groupSummary,checklist})=><section className="prod-group" key={key}><h2>{label}<span>{tab==="checklist"?groupSummary.done+" / "+groupSummary.total+" completed":rs.reduce((n,r)=>n+r.quantity,0)+" items"}</span></h2>
           {tab==="inventory"&&<div className="prod-column-labels"><span>Item / connection</span><span>Qty</span><span>Length</span><span>Provided by</span><span>Actions</span></div>}
-          {tab==="inventory"?rs.map(r=><div key={r.id} className={"prod-row"+(r.excluded?" prod-excluded":"")}><div className="prod-item"><input aria-label={"Select "+r.name} type="checkbox" checked={selected.has(r.id)} onChange={e=>setSelected(old=>{const next=new Set(old);if(e.target.checked)next.add(r.id);else next.delete(r.id);return next;})}/><div><strong>{r.name}</strong><small>{[r.detail,r.location,r.notes].filter(Boolean).join(" · ")}</small>{r.excluded&&<small>Excluded from checklists</small>}</div></div><div className="prod-qty">{r.quantity}</div><div className="prod-length">{r.cable?<input key={r.length} aria-label={"Cable length for "+r.name+" "+r.cable.cableId} defaultValue={r.length} placeholder={r.estimatedLength?"Est. "+r.estimatedLength:"Not set"} onBlur={e=>editLength(r,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>:r.length||"—"}</div><div className="prod-source">{sourceSelect(r)}</div><div className="prod-row-actions">{r.manual&&<><button onClick={()=>setManual({...data.manualItems.find(m=>"manual:"+m.id===r.id)!})}>Edit</button><button onClick={()=>deleteManual(r)}>Remove</button></>}<button onClick={()=>update(r,{excluded:!r.excluded})}>{r.excluded?"Include":"Exclude"}</button></div></div>):groupChecklistRows(rs,stage).filter(items=>!hideDone || items.some(r=>stageProgress(r,stage)<stageQuantity(r,stage))).map(items=>{
-            const r=items[0], n=items.reduce((v,x)=>v+stageQuantity(x,stage),0), current=items.reduce((v,x)=>v+stageProgress(x,stage),0);
-            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:""}</strong><small>{[sourceLabel(r.sourceId),items.length===1?r.location:"",items.length===1?r.detail:items.length+" diagram / manual entries"].filter(Boolean).join(" · ")}</small></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
+          {tab==="inventory"?rs.map(r=><div key={r.id} className={"prod-row"+(r.excluded?" prod-excluded":"")}><div className="prod-item"><input aria-label={"Select "+r.name} type="checkbox" checked={selected.has(r.id)} onChange={e=>setSelected(old=>{const next=new Set(old);if(e.target.checked)next.add(r.id);else next.delete(r.id);return next;})}/><div><strong>{r.name}</strong><small>{[r.detail,r.location,r.notes].filter(Boolean).join(" · ")}</small>{r.excluded&&<small>Excluded from checklists</small>}</div></div><div className="prod-qty">{r.quantity}</div><div className="prod-length">{r.cable?<input key={r.length} aria-label={"Cable length for "+r.name+" "+r.cable.cableId} defaultValue={r.length} placeholder={r.estimatedLength?"Est. "+r.estimatedLength:"Not set"} onBlur={e=>editLength(r,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>:r.length||"—"}</div><div className="prod-source">{sourceSelect(r)}</div><div className="prod-row-actions">{r.manual&&<><button onClick={()=>setManual({...data.manualItems.find(m=>"manual:"+m.id===r.id)!})}>Edit</button><button onClick={()=>deleteManual(r)}>Remove</button></>}<button onClick={()=>update(r,{excluded:!r.excluded})}>{r.excluded?"Include":"Exclude"}</button></div></div>):checklist.map(items=>{
+            const r=items[0], {total:n,done:current}=summarizeChecklist(items,stage);
+            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small>{[sourceLabel(r.sourceId),items.length===1?r.location:"",items.length===1?r.detail:items.length+" diagram / manual entries"].filter(Boolean).join(" · ")}</small>{items.length===1&&r.notes&&<small className="prod-item-note">{r.notes}</small>}{items.length>1&&<details className="prod-check-details"><summary>Item details</summary><ul>{items.map(x=><li key={x.id}>{[x.location,x.detail,x.notes].filter(Boolean).join(" · ")}</li>)}</ul></details>}</div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
           })}
           </section>)}
           <p className="prod-muted prod-footnote">Changes are saved to this schematic. Use File → Save or Save As to move the project to another device. Exclude logical signal paths that don't require a separate physical cable.</p>

@@ -82,6 +82,25 @@ export function appliesToStage(row: ProductionRow, data: ProductionData, stage: 
   if ((stage === "teardown" || stage === "return") && row.category === "Consumable") return false;
   return true;
 }
+/** Summarizes a set of eligible rows by quantity, not by number of table entries. */
+export function summarizeChecklist(rows: ProductionRow[], stage: ProductionStage) {
+  let total = 0, done = 0;
+  for (const row of rows) {
+    total += stageQuantity(row,stage);
+    done += stageProgress(row,stage);
+  }
+  return {total, done, remaining: total-done};
+}
+/** Full-project stage summaries are independent of checklist filters. */
+export function checklistStages(rows: ProductionRow[], data: ProductionData) {
+  return Object.fromEntries(STAGES.map(stage => {
+    const eligible = rows.filter(row=>appliesToStage(row,data,stage));
+    return [stage, {rows:eligible,...summarizeChecklist(eligible,stage)}];
+  })) as Record<ProductionStage, ReturnType<typeof summarizeChecklist> & {rows:ProductionRow[]}>;
+}
+export function visibleChecklistGroups(rows: ProductionRow[], stage: ProductionStage, remainingOnly: boolean): ProductionRow[][] {
+  return groupChecklistRows(rows,stage).filter(group=>!remainingOnly || summarizeChecklist(group,stage).remaining>0);
+}
 export function updateAssignment(data: ProductionData, row: ProductionRow, patch: Partial<ProductionAssignment>): ProductionData {
   const sourceChanged = patch.sourceId !== undefined && patch.sourceId !== row.sourceId;
   const exclusionChanged = patch.excluded !== undefined && patch.excluded !== row.excluded;

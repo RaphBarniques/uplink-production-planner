@@ -1,4 +1,4 @@
-# EasySchematic — Uplink production extension (v0.2)
+# EasySchematic — Uplink production extension (v0.3)
 
 Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
 
@@ -15,7 +15,8 @@ Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112
 4. Add standalone items (tools, extra cable, power accessories, batteries). Assign sources in the inventory list. Cable length edits update the native cable schedule; patch segment lengths are handled separately.
 5. Exclude any logical link that is not a physical cable. Wireless and direct-attach links are automatically excluded from cable requirements; a logical NDI/Dante stream over existing network infrastructure needs manual exclusion. Native power reports remain available.
 6. Choose Packing, Setup / unpacking, Teardown or Return. Packing/return aggregate like items from the same source; setup/teardown track individual connections. Teardown automatically hides items that were never marked unpacked in Setup / unpacking, and tracks only the unpacked quantity (for instance, 3 of 10 cables). Unused packed spares are still included on Return. CSV includes a Teardown required quantity. Venue items do not participate in packing/return. Consumables are not expected back.
-7. Export CSV, or File → Save/Save As to store the entire schematic including production data. New blank files start fresh; new-from-template resets checklist counts.
+7. Use the phase cards to view whole-project progress. Packing and Return default to grouping by source; Setup and Teardown default to location. Switch to Remaining to hide completed groups, or view all items to undo a check. Search and filters show matching quantities without changing whole-project progress. Open Item details to view the individual entries in an aggregated checklist row.
+8. Export CSV, or File → Save/Save As to store the entire schematic including production data. New blank files start fresh; new-from-template resets checklist counts.
 
 ## Scope and limitations
 - This is a first integrated version. Browser auto-save and ordinary project JSON are supported. No new central server DB, persistent multi-event stock reservations, real-time cross-device checklist synchronization, edit conflicts, or custom offline sync service yet. Existing upstream optional cloud services still use upstream API; don't assume project data stays private if explicitly using them.

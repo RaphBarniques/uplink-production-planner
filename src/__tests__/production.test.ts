@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll } from "vitest";
-import { appliesToStage, groupChecklistRows, setGroupProgress, stageQuantity, stageProgress, defaultProduction, normalizeProduction, productionRows, productionCsv, updateAssignment } from "../production";
+import { appliesToStage, groupChecklistRows, checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, stageQuantity, stageProgress, defaultProduction, normalizeProduction, productionRows, productionCsv, updateAssignment } from "../production";
 import type { SchematicNode, ConnectionEdge } from "../types";
 function device(id:string, label:string, venue=false, connectorType="hdmi", signalType="hdmi"): SchematicNode {
   return {id,type:"device",position:{x:0,y:0},data:{label,model:label,deviceType:"x",isVenueProvided:venue,ports:[{id:"p",label:"P",direction:"bidirectional",signalType,connectorType}]}} as unknown as SchematicNode;
@@ -152,5 +152,40 @@ describe("Teardown follows unpacked quantities",()=>{
     expect(updated[1].counts.teardown).toBe(0);
     data=setGroupProgress(data,updated,"teardown",2);
     expect(productionRows(multi,data).filter(r=>r.cable).map(r=>r.counts.teardown)).toEqual([1,0]);
+  });
+});
+
+describe("Checklist overview and remaining work",()=>{
+  it("summarizes all phases independently with different eligible quantities",()=>{
+    let data=defaultProduction();
+    data.manualItems=[{id:"spares",name:"Spare XLR",quantity:10,category:"Cable",length:"5 m",location:"Booth",notes:""}];
+    let all=productionRows(doc,data);
+    data=setGroupProgress(data,[all.find(r=>r.manual)!],"packing",10);
+    all=productionRows(doc,data);
+    data=setGroupProgress(data,[all.find(r=>r.manual)!],"setup",3);
+    all=productionRows(doc,data);
+    data=setGroupProgress(data,[all.find(r=>r.manual)!],"teardown",2);
+    all=productionRows(doc,data);
+    const phases=checklistStages(all,data);
+    expect(phases.packing).toMatchObject({total:12,done:10,remaining:2});
+    expect(phases.setup).toMatchObject({total:13,done:3,remaining:10});
+    expect(phases.teardown).toMatchObject({total:3,done:2,remaining:1});
+    expect(phases.return).toMatchObject({total:12,done:0,remaining:12});
+    const filtered=phases.packing.rows.filter(r=>r.manual);
+    expect(summarizeChecklist(filtered,"packing")).toEqual({total:10,done:10,remaining:0});
+    expect(phases.packing.remaining).toBe(2);
+  });
+  it("keeps partially completed aggregates and hides only fully completed groups",()=>{
+    const multi={...doc,edges:[edge("one"),edge("two")]};
+    let data=defaultProduction();
+    const cables=()=>productionRows(multi,data).filter(r=>r.cable);
+    data=setGroupProgress(data,cables(),"packing",1);
+    expect(visibleChecklistGroups(cables(),"packing",true)).toHaveLength(1);
+    expect(summarizeChecklist(visibleChecklistGroups(cables(),"packing",true)[0],"packing")).toEqual({total:2,done:1,remaining:1});
+    data=setGroupProgress(data,cables(),"packing",2);
+    expect(visibleChecklistGroups(cables(),"packing",true)).toHaveLength(0);
+    expect(visibleChecklistGroups(cables(),"packing",false)).toHaveLength(1);
+    data=setGroupProgress(data,[cables()[0]],"setup",1);
+    expect(visibleChecklistGroups(cables(),"setup",true).map(g=>g[0].id)).toEqual([cables()[1].id]);
   });
 });
