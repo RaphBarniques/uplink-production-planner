@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 import { useSchematicStore, cableNamingOptions } from "../store";
 import { cableScheduleEditPatches } from "../cableScheduleEdit";
 import { bulkConnectionPatchTargets } from "../connectionMenu";
-import { checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, CATEGORIES, productionCsv, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
+import { checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, ISSUE_TYPES, type ProductionIssue, type ProductionIssueType, CATEGORIES, productionCsv, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
 import "./ProductionDialog.css";
 
 const STAGE_LABELS = {packing:"Packing",setup:"Setup / unpacking",teardown:"Teardown",return:"Return"};
-type Tab = "inventory" | "checklist" | "sources";
+type Tab = "inventory" | "checklist" | "sources" | "issues";
 type Grouping = "category" | "source" | "location";
 const DEFAULT_GROUPING: Record<ProductionStage, Grouping> = {packing:"source",setup:"location",teardown:"location",return:"source"};
 const blankManual = (): ManualProductionItem => ({id: "",name:"",category:"Accessory",quantity:1,length:"",location:"",notes:""});
@@ -39,12 +39,27 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const [editingSource,setEditingSource] = useState<string|null>(null);
   const [selected,setSelected] = useState<Set<string>>(new Set());
   const [bulkSource,setBulkSource] = useState("");
+  const [issueDraft,setIssueDraft] = useState<{issue:ProductionIssue;max:number}|null>(null);
+  const [issueStatus,setIssueStatus] = useState<"open"|"resolved"|"all">("open");
+  const [issuePhase,setIssuePhase] = useState<ProductionStage|"all">("all");
+  const [issueRowFilter,setIssueRowFilter] = useState<{ids:string[];name:string}|null>(null);
   const rows = useMemo(()=>productionRows({nodes,edges,pages,roomDistances,distanceSettings,bundles},data,cableNamingOptions(useSchematicStore.getState())),[nodes,edges,pages,roomDistances,distanceSettings,bundles,data]);
   const sourceLabel = (id:string) => data.sources.find(s=>s.id===id)?.name ?? "Unassigned";
   const update = (row:ProductionRow, patch: Parameters<typeof updateAssignment>[2]) => setProduction(updateAssignment(useSchematicStore.getState().production,row,patch));
   const active = rows.filter(r=>!r.excluded);
   const stages = useMemo(()=>checklistStages(rows,data),[rows,data]);
   const summary = stages[stage];
+  const openIssues = data.issues.filter(i=>!i.resolvedAt);
+  const filteredIssues = data.issues.filter(i=>(issueStatus==="all"||(issueStatus==="resolved")===Boolean(i.resolvedAt))&&(issuePhase==="all"||i.stage===issuePhase)&&(!issueRowFilter||i.rowIds.some(id=>issueRowFilter.ids.includes(id)))).slice().reverse();
+  const reportIssue=(items:ProductionRow[])=>setIssueDraft({issue:createIssueDraft(items,data,stage,newId(),new Date().toISOString()),max:Math.min(100000,summarizeChecklist(items,stage).total)});
+  const saveIssue=(e:FormEvent)=>{
+    e.preventDefault();
+    if(!issueDraft || !issueDraft.issue.note.trim() || !Number.isInteger(issueDraft.issue.quantity) || issueDraft.issue.quantity<1 || issueDraft.issue.quantity>issueDraft.max) return;
+    const next=saveProductionIssue(useSchematicStore.getState().production,issueDraft.issue);
+    setProduction(next);setIssueDraft(null);
+  };
+  const editIssue=(issue:ProductionIssue)=>setIssueDraft({issue:{...issue},max:Math.min(100000,Math.max(issue.quantity,summarizeChecklist(rows.filter(r=>issue.rowIds.includes(r.id)),issue.stage).total))});
+  const resolveIssue=(issue:ProductionIssue)=>setProduction(setIssueResolved(useSchematicStore.getState().production,issue.id,issue.resolvedAt?null:new Date().toISOString()));
   const stageRows = summary.rows;
   const relevant = tab === "checklist" ? stageRows : rows;
   const filtered = relevant.filter(r => (!search || [r.name,r.detail,r.location,r.notes,sourceLabel(r.sourceId),r.length].join(" ").toLowerCase().includes(search.toLowerCase())) && (sourceFilter==="all" || r.sourceId===sourceFilter) && (category==="all" || r.category===category));
@@ -66,9 +81,9 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const selectedRows = displayRows.filter(r=>selected.has(r.id));
   const setCount=(rs:ProductionRow[],n:number)=>setProduction(setGroupProgress(useSchematicStore.getState().production,rs,stage,n));
   const download=()=>{
-    const blob = new Blob(["\ufeff"+productionCsv(rows,data)],{type:"text/csv;charset=utf-8"});
+    const blob = new Blob(["\ufeff"+(tab==="issues"?issuesCsv(data):productionCsv(rows,data))],{type:"text/csv;charset=utf-8"});
     const url = URL.createObjectURL(blob);
-    const a=document.createElement("a"); a.href=url;a.download=title+" - Production inventory.csv"; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const a=document.createElement("a"); a.href=url;a.download=title+(tab==="issues"?" - Production issues.csv":" - Production inventory.csv"); a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const editLength=(r:ProductionRow,value:string)=>{
     if (!r.cable || value.trim()===r.length) return;
@@ -94,8 +109,8 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
     const assignments=old && old.type!==sourceType ? Object.fromEntries(Object.entries(data.assignments).map(([k,a])=>[k,a.sourceId===id?{...a,counts:{}}:a])) : data.assignments;
     setProduction({...data,assignments,sources:editingSource?data.sources.map(s=>s.id===id?{id,name,type:sourceType}:s):[...data.sources,{id,name,type:sourceType}]});setSourceName("");setEditingSource(null);
   };
-  const switchTab=(t:Tab)=>{setTab(t);setSelected(new Set());setManual(null);};
-  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.stopImmediatePropagation();onClose();}};window.addEventListener("keydown",handler,true);return()=>window.removeEventListener("keydown",handler,true);},[onClose]);
+  const switchTab=(t:Tab)=>{setTab(t);setSelected(new Set());setManual(null);if(t==="issues")setIssueRowFilter(null);};
+  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.stopImmediatePropagation();if(issueDraft)setIssueDraft(null);else onClose();}};window.addEventListener("keydown",handler,true);return()=>window.removeEventListener("keydown",handler,true);},[onClose,issueDraft]);
   const sourceSelect=(r:ProductionRow)=><select aria-label={"Source for "+r.name} value={r.sourceId} onChange={e=>update(r,{sourceId:e.target.value})}><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>;
   return createPortal(
     <div className="prod-overlay" role="dialog" aria-modal="true" aria-label="Production workspace" onKeyDown={e=>{if(!(e.ctrlKey||e.metaKey))e.stopPropagation();}}>
@@ -105,10 +120,25 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
           <div className="prod-head-actions"><button onClick={download}>Export CSV</button><button onClick={onClose} aria-label="Close production workspace">Close</button></div>
         </header>
         <nav className="prod-tabs" aria-label="Production workspace">
-          {(["inventory","checklist","sources"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{t==="inventory"?"Inventory":t==="checklist"?"Checklists":"Sources"}</button>)}
+          {(["inventory","checklist","sources","issues"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{t==="inventory"?"Inventory":t==="checklist"?"Checklists":t==="sources"?"Sources":<>Issues{openIssues.length>0&&<span className="prod-issue-badge">{openIssues.length}</span>}</>}</button>)}
         </nav>
         <main className="prod-main">
-        {tab==="sources"?<>
+        {tab==="issues"?<>
+          <div className="prod-issue-heading"><div><h2>Equipment issues</h2><p className="prod-muted">{openIssues.length} open · {data.issues.length-openIssues.length} resolved</p></div><button onClick={()=>switchTab("checklist")}>Open checklists</button></div>
+          <div className="prod-toolbar prod-issue-filters">
+            <select aria-label="Filter by issue status" value={issueStatus} onChange={e=>setIssueStatus(e.target.value as typeof issueStatus)}><option value="open">Open issues</option><option value="resolved">Resolved issues</option><option value="all">All issues</option></select>
+            <select aria-label="Filter by phase" value={issuePhase} onChange={e=>setIssuePhase(e.target.value as typeof issuePhase)}><option value="all">All phases</option>{STAGES.map(s=><option value={s} key={s}>{STAGE_LABELS[s]}</option>)}</select>
+          </div>
+          {issueRowFilter&&<div className="prod-filter-summary"><span>Item: {issueRowFilter.name}</span><button onClick={()=>setIssueRowFilter(null)}>Clear item filter</button></div>}
+          {filteredIssues.length===0?<div className="prod-empty">{data.issues.length===0?"Report missing, damaged or substituted equipment from any checklist item.":issueStatus==="open"?"No open issues match this view.":"No issues match this view."}</div>:<div className="prod-issues-list">{filteredIssues.map(issue=><article key={issue.id} className="prod-issue-card">
+            <div className="prod-issue-card-header"><strong>{issue.item}</strong><span className={"prod-issue-status "+(issue.resolvedAt?"prod-issue-resolved":"prod-issue-open")}>{issue.resolvedAt?"Resolved":issue.type}</span></div>
+            <small>{[STAGE_LABELS[issue.stage],issue.source,issue.location,"Qty: "+issue.quantity].filter(Boolean).join(" · ")}</small>
+            <p>{issue.note}</p>
+            {issue.resolvedAt&&<small>Resolved{issue.type?" · "+issue.type:""}</small>}
+            <div className="prod-issue-card-actions"><button onClick={()=>editIssue(issue)}>Edit note</button><button className={issue.resolvedAt?"":"prod-primary"} onClick={()=>resolveIssue(issue)}>{issue.resolvedAt?"Reopen":"Resolve"}</button></div>
+          </article>)}</div>}
+          <p className="prod-muted prod-footnote">Reporting or resolving an issue does not change checklist quantities. Check items off separately when accounted for. Export CSV to save the issue log.</p>
+        </>:tab==="sources"?<>
           <h2>Equipment sources</h2><p className="prod-muted">Manage the companies, people and venues providing equipment for this project.</p>
           <form className="prod-source-form" onSubmit={saveSource}><label>Name<input required value={sourceName} onChange={e=>setSourceName(e.target.value)} placeholder="e.g. Uplink"/></label><label>Type<select value={sourceType} onChange={e=>setSourceType(e.target.value as SourceType)}>{SOURCE_TYPES.map(t=><option key={t}>{t}</option>)}</select></label><button className="prod-primary" type="submit">{editingSource?"Save changes":"Add source"}</button>{editingSource&&<button type="button" onClick={()=>{setEditingSource(null);setSourceName("");}}>Cancel</button>}</form>
           <div className="prod-source-list">{data.sources.map(s=><div className="prod-source-row" key={s.id}><div><strong>{s.name}</strong><small>{s.type} · {rows.filter(r=>r.sourceId===s.id).reduce((n,r)=>n+r.quantity,0)} items</small></div><button onClick={()=>{setEditingSource(s.id);setSourceName(s.name);setSourceType(s.type);}}>Edit</button><button onClick={()=>{if(rows.some(r=>r.sourceId===s.id)){window.alert("Reassign the equipment first.");return;}if(window.confirm("Delete "+s.name+"?"))setProduction({...data,sources:data.sources.filter(x=>x.id!==s.id)});}}>Remove</button></div>)}</div>
@@ -140,12 +170,25 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
           {tab==="inventory"&&<div className="prod-column-labels"><span>Item / connection</span><span>Qty</span><span>Length</span><span>Provided by</span><span>Actions</span></div>}
           {tab==="inventory"?rs.map(r=><div key={r.id} className={"prod-row"+(r.excluded?" prod-excluded":"")}><div className="prod-item"><input aria-label={"Select "+r.name} type="checkbox" checked={selected.has(r.id)} onChange={e=>setSelected(old=>{const next=new Set(old);if(e.target.checked)next.add(r.id);else next.delete(r.id);return next;})}/><div><strong>{r.name}</strong><small>{[r.detail,r.location,r.notes].filter(Boolean).join(" · ")}</small>{r.excluded&&<small>Excluded from checklists</small>}</div></div><div className="prod-qty">{r.quantity}</div><div className="prod-length">{(r.cable||r.length)&&<span className="prod-mobile-field-label">{r.cable?"Cable length":"Length"}</span>}{r.cable?<input autoComplete="off" autoCorrect="off" spellCheck={false} key={r.length} aria-label={"Cable length for "+r.name+" "+r.cable.cableId} defaultValue={r.length} placeholder={r.estimatedLength?"Est. "+r.estimatedLength:"e.g. 3 m"} onBlur={e=>editLength(r,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>:r.length||<span className="prod-no-length">—</span>}</div><div className="prod-source"><span className="prod-mobile-field-label">Provided by</span>{sourceSelect(r)}</div><div className="prod-row-actions">{r.manual&&<><button onClick={()=>setManual({...data.manualItems.find(m=>"manual:"+m.id===r.id)!})}>Edit</button><button onClick={()=>deleteManual(r)}>Remove</button></>}<button onClick={()=>update(r,{excluded:!r.excluded})}>{r.excluded?"Include":"Exclude"}</button></div></div>):checklist.map(items=>{
             const r=items[0], {total:n,done:current}=summarizeChecklist(items,stage);
-            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small>{[sourceLabel(r.sourceId),items.length===1?r.location:"",items.length===1?r.detail:items.length+" diagram / manual entries"].filter(Boolean).join(" · ")}</small>{items.length===1&&r.notes&&<small className="prod-item-note">{r.notes}</small>}{items.length>1&&<details className="prod-check-details"><summary>Item details</summary><ul>{items.map(x=><li key={x.id}>{[x.location,x.detail,x.notes].filter(Boolean).join(" · ")}</li>)}</ul></details>}</div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
+            const itemIds=new Set(items.map(x=>x.id));
+            const flagged=openIssues.filter(issue=>issue.stage===stage&&issue.rowIds.some(id=>itemIds.has(id))).length;
+            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small>{[sourceLabel(r.sourceId),items.length===1?r.location:"",items.length===1?r.detail:items.length+" diagram / manual entries"].filter(Boolean).join(" · ")}</small>{items.length===1&&r.notes&&<small className="prod-item-note">{r.notes}</small>}{items.length>1&&<details className="prod-check-details"><summary>Item details</summary><ul>{items.map(x=><li key={x.id}>{[x.location,x.detail,x.notes].filter(Boolean).join(" · ")}</li>)}</ul></details>}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);switchTab("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
           })}
           </section>)}
           <p className="prod-muted prod-footnote">Changes are saved to this schematic. Use File → Save or Save As to move the project to another device. Exclude logical signal paths that don't require a separate physical cable.</p>
         </>}
         </main>
       </div>
+      {issueDraft&&<div className="prod-issue-backdrop">
+        <form className="prod-issue-modal" role="dialog" aria-modal="true" aria-label="Equipment issue" onSubmit={saveIssue}>
+          <header><h2>{data.issues.some(i=>i.id===issueDraft.issue.id)?"Edit equipment issue":"Report equipment issue"}</h2><button type="button" aria-label="Close issue form" onClick={()=>setIssueDraft(null)}>Close</button></header>
+          <strong>{issueDraft.issue.item}</strong><small>{STAGE_LABELS[issueDraft.issue.stage]} · {issueDraft.issue.source}</small>
+          <div className="prod-issue-fields"><label>Issue type<select value={issueDraft.issue.type} onChange={e=>setIssueDraft({...issueDraft,issue:{...issueDraft.issue,type:e.target.value as ProductionIssueType}})}>{ISSUE_TYPES.map(t=><option key={t}>{t}</option>)}</select></label>
+          <label>Affected quantity<input type="number" min="1" max={issueDraft.max} step="1" required value={issueDraft.issue.quantity||""} onChange={e=>setIssueDraft({...issueDraft,issue:{...issueDraft.issue,quantity:Number(e.target.value)}})}/></label></div>
+          <label>Notes<textarea required rows={3} value={issueDraft.issue.note} placeholder="What happened? What needs follow-up?" onChange={e=>setIssueDraft({...issueDraft,issue:{...issueDraft.issue,note:e.target.value}})}/></label>
+          <p className="prod-muted">Checklist progress stays unchanged.</p>
+          <button type="submit" className="prod-primary" disabled={!issueDraft.issue.note.trim()||issueDraft.issue.quantity<1||issueDraft.issue.quantity>issueDraft.max}>Save issue</button>
+        </form>
+      </div>}
     </div>,document.body);
 }

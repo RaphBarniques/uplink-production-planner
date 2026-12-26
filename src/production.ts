@@ -6,7 +6,7 @@ import { connectorLabel } from "./typeRegistry";
 import { RACK_ACCESSORY_LABELS, type DeviceData, type SchematicFile } from "./types";
 
 export * from "./productionData";
-import { STAGES, type ProductionRow, type ProductionData, type ProductionStage, type ProductionAssignment, productionQuantity as qty } from "./productionData";
+import { STAGES, type ProductionRow, type ProductionData, type ProductionStage, type ProductionAssignment, type ProductionIssue, productionQuantity as qty } from "./productionData";
 type RawRow = Omit<ProductionRow, "sourceId" | "excluded" | "counts"> & { defaultSource?: string; defaultExcluded?: boolean };
 type Doc = Pick<SchematicFile, "nodes" | "edges" | "pages" | "roomDistances" | "distanceSettings" | "bundles">;
 
@@ -118,6 +118,28 @@ export function productionCsv(rows: ProductionRow[], data: ProductionData): stri
       return [r.name,r.category,String(r.quantity),r.length,r.estimatedLength ?? "",source?.name ?? "Unassigned",source?.type ?? "",r.location,r.detail,r.notes,r.excluded ? "Yes" : "No",...STAGES.map(s => appliesToStage(r,data,s) ? String(stageProgress(r,s)) : "N/A"),String(appliesToStage(r,data,"teardown") ? stageQuantity(r,"teardown") : 0)];
     }),
   ].map(row => csvRow(row.map(csvSafe))).join("\r\n");
+}
+
+/** A recorded exception never changes packing/setup/teardown/return progress. */
+export function createIssueDraft(rows: ProductionRow[], data: ProductionData, stage: ProductionStage, id: string, now: string): ProductionIssue {
+  const row=rows[0];
+  return {id,stage,rowIds:rows.map(r=>r.id),item:row.name+(row.length?" · "+row.length:""),
+    source:data.sources.find(s=>s.id===row.sourceId)?.name??"Unassigned",
+    location:[...new Set(rows.map(r=>r.location).filter(Boolean))].join("; "),
+    quantity:1,type:"Missing",note:"",createdAt:now,resolvedAt:null};
+}
+export function saveProductionIssue(data: ProductionData, issue: ProductionIssue): ProductionData {
+  if (!issue.note.trim() || !Number.isInteger(issue.quantity) || issue.quantity<1 || issue.quantity>100000) return data;
+  const saved={...issue,note:issue.note.trim()};
+  return {...data,issues:data.issues.some(i=>i.id===issue.id)?data.issues.map(i=>i.id===issue.id?saved:i):[...data.issues,saved]};
+}
+export function setIssueResolved(data: ProductionData, id: string, resolvedAt: string | null): ProductionData {
+  return {...data,issues:data.issues.map(i=>i.id===id?{...i,resolvedAt}:i)};
+}
+export function issuesCsv(data: ProductionData): string {
+  return [["Status","Phase","Item","Source","Location","Type","Affected quantity","Notes","Reported at","Resolved at","Row IDs"],
+    ...data.issues.map(i=>[i.resolvedAt?"Resolved":"Open",i.stage,i.item,i.source,i.location,i.type,String(i.quantity),i.note,i.createdAt,i.resolvedAt??"",i.rowIds.join("; ")])]
+    .map(row=>csvRow(row.map(csvSafe))).join("\r\n");
 }
 
 export function groupChecklistRows(rows: ProductionRow[], stage: ProductionStage): ProductionRow[][] {

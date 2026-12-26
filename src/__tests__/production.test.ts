@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll } from "vitest";
-import { appliesToStage, groupChecklistRows, checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, stageQuantity, stageProgress, defaultProduction, normalizeProduction, productionRows, productionCsv, updateAssignment } from "../production";
+import { appliesToStage, groupChecklistRows, checklistStages, summarizeChecklist, visibleChecklistGroups, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, setGroupProgress, stageQuantity, stageProgress, defaultProduction, normalizeProduction, productionRows, productionCsv, updateAssignment } from "../production";
 import type { SchematicNode, ConnectionEdge } from "../types";
 function device(id:string, label:string, venue=false, connectorType="hdmi", signalType="hdmi"): SchematicNode {
   return {id,type:"device",position:{x:0,y:0},data:{label,model:label,deviceType:"x",isVenueProvided:venue,ports:[{id:"p",label:"P",direction:"bidirectional",signalType,connectorType}]}} as unknown as SchematicNode;
@@ -187,5 +187,55 @@ describe("Checklist overview and remaining work",()=>{
     expect(visibleChecklistGroups(cables(),"packing",false)).toHaveLength(1);
     data=setGroupProgress(data,[cables()[0]],"setup",1);
     expect(visibleChecklistGroups(cables(),"setup",true).map(g=>g[0].id)).toEqual([cables()[1].id]);
+  });
+});
+
+describe("Equipment issue log",()=>{
+  it("records and resolves issues without falsely completing checklist progress",()=>{
+    let data=defaultProduction();
+    const cables=productionRows(doc,data).filter(r=>r.cable);
+    data=setGroupProgress(data,cables,"packing",1);
+    const row=productionRows(doc,data).find(r=>r.cable)!;
+    const before=JSON.stringify(data.assignments);
+    const draft=createIssueDraft([row],data,"return","issue1","2026-12-25T18:00:00Z");
+    expect(draft).toMatchObject({item:"HDMI · 5 m",quantity:1,stage:"return",rowIds:[row.id],source:"Unassigned",resolvedAt:null});
+    expect(saveProductionIssue(data,draft)).toBe(data);
+    data=saveProductionIssue(data,{...draft,type:"Damaged",note:" Jacket torn "});
+    expect(data.issues[0].note).toBe("Jacket torn");
+    data=setIssueResolved(data,"issue1","2026-12-25T19:00:00Z");
+    expect(data.issues[0].resolvedAt).toBeTruthy();
+    data=setIssueResolved(data,"issue1",null);
+    expect(data.issues[0].resolvedAt).toBeNull();
+    expect(JSON.stringify(data.assignments)).toBe(before);
+    expect(checklistStages(productionRows(doc,data),data).return.done).toBe(0);
+  });
+  it("round-trips issue snapshots and exports a separate CSV safely",()=>{
+    let data=defaultProduction();
+    const row=productionRows(doc,data).find(r=>r.cable)!;
+    data=saveProductionIssue(data,{...createIssueDraft([row],data,"setup","issue2","2026-12-25T18:00:00Z"),note:"=unsafe formula"});
+    const saved=normalizeProduction(JSON.parse(JSON.stringify(data)));
+    expect(saved.issues).toEqual(data.issues);
+    expect(issuesCsv(saved)).toContain("'=unsafe formula");
+    expect(issuesCsv(saved)).toContain(row.id);
+    expect(normalizeProduction({...saved,issues:[...saved.issues,{...saved.issues[0],id:"bad",stage:"unknown"}]}).issues).toHaveLength(1);
+    const {issues:_issues,...old}=saved;
+    expect(normalizeProduction(old).issues).toEqual([]);
+    // Removing diagram rows does not erase the historical report.
+    expect(productionRows({nodes:[],edges:[]},saved)).toHaveLength(0);
+    expect(saved.issues[0].item).toBe("HDMI · 5 m");
+  });
+  it("preserves the issue log through project save and clears it for a new project from a template",()=>{
+    store.getState().newSchematic();
+    const data=defaultProduction();
+    const row=productionRows(doc,data).find(r=>r.cable)!;
+    const issue={...createIssueDraft([row],data,"packing","issue3","2026-12-25T18:00:00Z"),note:"Missing spare"};
+    store.getState().setProduction(saveProductionIssue(data,issue));
+    const file=JSON.parse(JSON.stringify(store.getState().exportToJSON()));
+    store.getState().newSchematic();
+    expect(store.getState().production.issues).toHaveLength(0);
+    store.getState().importFromJSON(file);
+    expect(store.getState().production.issues).toEqual([issue]);
+    store.getState().newSchematic(file);
+    expect(store.getState().production.issues).toHaveLength(0);
   });
 });

@@ -105,3 +105,36 @@
 .prod-form-grid{grid-template-columns:1fr 1fr}
 .prod-check-info strong{font-size:15px}
 }
+.prod-issue-badge{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;border-radius:10px;background:#b45309;color:white;font-size:11px;margin-left:5px;padding:0 5px}
+.prod-item-issue-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.prod-item-issue-actions button{border:0;padding:3px 5px;min-height:28px;font-size:12px;color:var(--color-text-muted);text-decoration:underline;text-underline-offset:3px}
+.prod-item-issue-actions .prod-flagged{color:#b45309;font-weight:700;text-decoration:none}
+.prod-issue-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:15px}
+.prod-issue-heading h2,.prod-issue-modal h2{font-size:18px;font-weight:650;color:var(--color-text-heading)}
+.prod-issue-heading p{margin:4px 0}
+.prod-issues-list{display:grid;gap:10px}
+.prod-issue-card{border:1px solid var(--color-border);border-radius:8px;padding:14px}
+.prod-issue-card-header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.prod-issue-card-header strong{color:var(--color-text-heading);overflow-wrap:anywhere}
+.prod-issue-card small{display:block;margin:4px 0;overflow-wrap:anywhere}
+.prod-issue-card p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}
+.prod-issue-status{font-size:12px;font-weight:600;white-space:nowrap;padding:4px 8px;border-radius:5px}
+.prod-issue-open{background:#fff0d9;color:#92400e}
+.prod-issue-resolved{background:#d1fae5;color:#166534}
+.prod-issue-card-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.prod-issue-backdrop{position:fixed;inset:0;z-index:10051;background:#0007;display:flex;align-items:center;justify-content:center;padding:14px}
+.prod-issue-modal{width:min(450px,100%);max-height:calc(100dvh - 28px);overflow:auto;background:var(--color-bg);border:1px solid var(--color-border);border-radius:11px;padding:17px;display:flex;flex-direction:column;gap:10px;box-shadow:0 10px 40px #0004}
+.prod-issue-modal header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.prod-issue-modal label{display:flex;flex-direction:column;gap:5px;font-weight:550}
+.prod-issue-modal small{color:var(--color-text-muted)}
+.prod-issue-modal .prod-issue-fields{display:grid;grid-template-columns:1.3fr 1fr;gap:10px}
+.prod-issue-modal input,.prod-issue-modal select,.prod-issue-modal textarea,.prod-issue-modal button{border:1px solid var(--color-border);border-radius:6px;background:var(--color-bg);color:var(--color-text);padding:8px;min-height:40px;min-width:0;font-size:16px}
+.prod-issue-modal textarea{resize:vertical}
+.prod-issue-modal .prod-primary{background:#2563eb;color:white;border-color:#2563eb;font-weight:650}
+.prod-issue-modal button:disabled{opacity:.5}
+@media(max-width:767px){
+.prod-tabs{gap:15px;overflow-x:auto}
+.prod-item-issue-actions button{min-height:36px;font-size:13px}
+.prod-issue-card-actions button{min-height:44px}
+.prod-issue-heading button{font-size:13px}
+}

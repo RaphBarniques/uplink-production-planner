@@ -15,11 +15,28 @@ export interface ProductionAssignment {
   signature?: string;
   counts?: Partial<Record<ProductionStage, number>>;
 }
+export const ISSUE_TYPES = ["Missing", "Damaged", "Substitution", "Other"] as const;
+export type ProductionIssueType = typeof ISSUE_TYPES[number];
+/** Exception snapshots are retained even if a diagram row is edited, excluded or removed. */
+export interface ProductionIssue {
+  id: string;
+  stage: ProductionStage;
+  rowIds: string[];
+  item: string;
+  source: string;
+  location: string;
+  quantity: number;
+  type: ProductionIssueType;
+  note: string;
+  createdAt: string;
+  resolvedAt: string | null;
+}
 export interface ProductionData {
   version: 1;
   sources: ProductionSource[];
   manualItems: ManualProductionItem[];
   assignments: Record<string, ProductionAssignment>;
+  issues: ProductionIssue[];
 }
 export interface ProductionRow {
   id: string; name: string; category: ProductionCategory; quantity: number;
@@ -36,7 +53,7 @@ export const defaultProduction = (): ProductionData => ({
     {id: "loan", name: "Borrowed", type: "loan"},
     {id: "rental", name: "Rental", type: "rental"},
   ],
-  manualItems: [], assignments: {},
+  manualItems: [], assignments: {}, issues: [],
 });
 const str = (v: unknown): string => typeof v === "string" ? v : "";
 export const productionQuantity = (v: unknown, min = 0): number => typeof v === "number" && Number.isFinite(v) ? Math.min(100000, Math.max(min, Math.floor(v))) : min;
@@ -63,5 +80,17 @@ export function normalizeProduction(input: unknown): ProductionData {
     const x = record(v); const counts = record(x.counts);
     return [id, {sourceId: str(x.sourceId), excluded: x.excluded === true, signature: str(x.signature), counts: Object.fromEntries(STAGES.map(s => [s, productionQuantity(counts[s])]))}];
   })) as ProductionData["assignments"];
-  return {version: 1, sources, manualItems, assignments};
+  const issues: ProductionIssue[] = [];
+  seen.clear();
+  for (const v of Array.isArray(raw.issues) ? raw.issues : []) {
+    const x = record(v), id = str(x.id), item = str(x.item), note = str(x.note).trim();
+    if (!id || seen.has(id) || !item || !note || !STAGES.includes(x.stage as ProductionStage) || !ISSUE_TYPES.includes(x.type as ProductionIssueType)) continue;
+    const rowIds = [...new Set((Array.isArray(x.rowIds)?x.rowIds:[]).filter((r):r is string => typeof r==="string" && /^(device|cable|manual|rack|rack-accessory):/.test(r)))];
+    if (!rowIds.length) continue;
+    seen.add(id);
+    issues.push({id,item,note,rowIds,stage:x.stage as ProductionStage,type:x.type as ProductionIssueType,
+      source:str(x.source),location:str(x.location),quantity:productionQuantity(x.quantity,1),
+      createdAt:str(x.createdAt),resolvedAt:typeof x.resolvedAt==="string" && x.resolvedAt?x.resolvedAt:null});
+  }
+  return {version: 1, sources, manualItems, assignments, issues};
 }

@@ -8190,7 +8190,7 @@ export const useSchematicStore = create<SchematicState>((set, get) => ({
       get().importFromJSON(templateData);
       set({
         schematicName: "Untitled Schematic",
-        production: { ...get().production, assignments: Object.fromEntries(Object.entries(get().production.assignments).map(([id, a]) => [id, { ...a, counts: {} }])) },
+        production: { ...get().production, issues: [], assignments: Object.fromEntries(Object.entries(get().production.assignments).map(([id, a]) => [id, { ...a, counts: {} }])) },
         isDemo: false,
         cloudSchematicId: null,
         cloudSavedAt: null,
