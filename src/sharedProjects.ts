@@ -28,3 +28,5 @@ export const readSharedProject=(id:string)=>request<SharedProject>("/"+encodeURI
 export const createSharedProject=(document:SchematicFile,kind:ProjectKind="project")=>request<SharedProjectMeta>("",{method:"POST",body:JSON.stringify({document,kind})});
 export const readSharedProjectIfChanged=(id:string,revision:number)=>request<SharedProject|(SharedProjectMeta&{unchanged:true})>("/"+encodeURIComponent(id)+"?since="+revision);
 export const updateSharedProject=(link:SharedProjectLink,document:SchematicFile)=>request<SharedProjectMeta>("/"+encodeURIComponent(link.id),{method:"PUT",body:JSON.stringify({revision:link.revision,document})});
+
+export const backupIndexPage=(after="")=>request<{projects:SharedProjectMeta[];next:string|null}>("/backup-index?after="+encodeURIComponent(after));

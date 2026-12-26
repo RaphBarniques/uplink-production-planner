@@ -4,7 +4,7 @@ COPY package.json package-lock.json ./
 COPY patches ./patches
 RUN npm ci --legacy-peer-deps
 COPY . .
-RUN npm run build && tar --exclude=node_modules --exclude=dist --exclude=.git --exclude=.openai --exclude=production-source.tar.gz -czf dist/production-source.tar.gz .
+RUN FALLBACK_TYPES_URL=off npm run build && tar --exclude=node_modules --exclude=dist --exclude=.git --exclude=.openai --exclude=production-source.tar.gz -czf dist/production-source.tar.gz .
 FROM node:24-bookworm-slim
 WORKDIR /app
 COPY --from=builder /app/dist ./dist

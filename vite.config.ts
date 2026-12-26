@@ -38,6 +38,7 @@ export default defineConfig({
         // which races our pill out of existence. The pill (src/sw-register.ts
         // → updateSW(true)) is now what skips waiting and reloads, on the
         // user's terms or after they go idle.
+        navigateFallbackDenylist: [/^\/auth\//, /^\/api\//, /^\/healthz$/],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,svg,png,ttf,json}'],
         globIgnores: [

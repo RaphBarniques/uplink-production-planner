@@ -26,6 +26,14 @@ export async function projectApi(request,db,owner) {
   if(!owner)return fail("Sign in to access shared projects.",401);
   if(!db)return fail("Shared storage is not configured.",503);
   if(url.pathname===ROOT+"/stockroom")return stockroomApi(request,db,owner);
+  if(url.pathname===ROOT+"/backup-index"){
+    if(request.method!=="GET")return fail("Method not allowed.",405);
+    const after=url.searchParams.get("after")??"";
+    if(after&&!/^[a-f0-9-]{36}$/.test(after))return fail("Invalid backup cursor.",400);
+    try{const result=await db.prepare("SELECT "+META+" FROM shared_projects WHERE owner_id=? AND id>? ORDER BY id LIMIT 100").bind(owner,after).all();return reply({projects:result.results,next:result.results.length===100?result.results.at(-1).id:null});}
+    catch(error){return fail("Backup index unavailable.",500);}
+  }
+
   const match=url.pathname.match(/^\/api\/uplink\/projects(?:\/([a-f0-9-]{36}))?$/);
   if(!match)return fail("Not found.",404);
   const id=match[1];

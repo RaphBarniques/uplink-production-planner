@@ -1,0 +1,10 @@
+FROM node:24-bookworm-slim
+WORKDIR /app
+COPY dist ./dist
+COPY server ./server
+COPY drizzle ./drizzle
+RUN mkdir -p /data && chown node:node /data
+USER node
+ENV PORT=8080 UPLINK_DB=/data/projects.sqlite UPLINK_STATIC=/app/dist NODE_ENV=production
+EXPOSE 8080
+CMD ["node","server/selfhost.mjs"]
