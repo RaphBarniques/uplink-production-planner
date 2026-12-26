@@ -1,0 +1,116 @@
+// Production logistics extension. Project data stays with the schematic, not a separate inventory file.
+import { computeCableSchedule } from "./cableSchedule";
+import type { CableNaming } from "./cableIdFormat";
+import { getRoomLabel, csvRow, resolvePort } from "./packList";
+import { connectorLabel } from "./typeRegistry";
+import { RACK_ACCESSORY_LABELS, type DeviceData, type SchematicFile } from "./types";
+
+export * from "./productionData";
+import { STAGES, type ProductionRow, type ProductionData, type ProductionStage, type ProductionAssignment, productionQuantity as qty } from "./productionData";
+type RawRow = Omit<ProductionRow, "sourceId" | "excluded" | "counts"> & { defaultSource?: string; defaultExcluded?: boolean };
+type Doc = Pick<SchematicFile, "nodes" | "edges" | "pages" | "roomDistances" | "distanceSettings" | "bundles">;
+
+export function productionRows(doc: Doc, data: ProductionData, naming: CableNaming = "type-prefix"): ProductionRow[] {
+  const raw: RawRow[] = [];
+  for (const node of doc.nodes) {
+    if (node.type !== "device") continue;
+    const d = node.data as DeviceData;
+    if (d.isCableAccessory && d.integratedWithCable) continue;
+    raw.push({
+      id: "device:" + node.id, name: d.label, category: d.deviceType === "adapter" ? "Adapter" : d.isCableAccessory ? "Accessory" : "Equipment",
+      quantity: 1, length: "", location: getRoomLabel(doc.nodes, node.parentId), notes: d.note ?? "",
+      detail: [d.model ?? "", d.isSpare ? "Spare" : "", d.serialNumber ? "S/N " + d.serialNumber : "", d.powerDrawW ? d.powerDrawW + " W" : ""].filter(Boolean).join(" · "),
+      signature: JSON.stringify([d.templateId, d.model ?? d.label, d.serialNumber, d.deviceType]),
+      defaultSource: d.isVenueProvided ? data.sources.find(s => s.type === "venue")?.id : undefined,
+    });
+  }
+  const edges = new Map(doc.edges.map(e => [e.id, e]));
+  for (const c of computeCableSchedule(doc.nodes, doc.edges, naming, {roomDistances: doc.roomDistances, distanceSettings: doc.distanceSettings}, doc.bundles)) {
+    const edge = edges.get(c.edgeId);
+    if (!edge) continue;
+    // Wireless connections don't represent physical cables. For ambiguous logical network
+    // flows the operator can explicitly exclude a row, without changing the diagram.
+    if (c.sourceConnector === connectorLabel("wireless") || c.targetConnector === connectorLabel("wireless")) continue;
+    const partner = edge.data?.linkedConnectionId ? doc.edges.find(e => e.id !== edge.id && e.data?.linkedConnectionId === edge.data?.linkedConnectionId) : undefined;
+    const from = doc.nodes.find(n=>n.id===edge.source);
+    const to = doc.nodes.find(n=>n.id===(partner?.target ?? edge.target));
+    const sourcePort = resolvePort(from,edge.sourceHandle);
+    const targetPort = resolvePort(to,partner?.targetHandle ?? edge.targetHandle);
+    // Match the pack list's adapter-port exclusion as well as schedule's directAttach flag.
+    if (c.segIndex === undefined && ((from?.type==="device" && from.data.deviceType==="adapter" && sourcePort?.directAttach) || (to?.type==="device" && to.data.deviceType==="adapter" && targetPort?.directAttach))) continue;
+    const identity = edge.data?.linkedConnectionId ?? edge.id;
+    const power = edge.data?.signalType === "power" || edge.data?.signalType?.startsWith("power-");
+    raw.push({
+      id: "cable:" + identity + ":" + (c.segIndex ?? "run"), name: c.cableType, category: power ? "Power" : "Cable", quantity: 1,
+      length: c.cableLength, estimatedLength: c.computedLength, location: c.sourceRoom === c.targetRoom ? c.sourceRoom : [c.sourceRoom,c.targetRoom].filter(Boolean).join(" → "),
+      notes: c.notes, detail: c.cableId + " · " + c.sourceDevice + " / " + c.sourcePort + " → " + c.targetDevice + " / " + c.targetPort,
+      signature: JSON.stringify([edge.source, edge.sourceHandle, partner?.target ?? edge.target, partner?.targetHandle ?? edge.targetHandle, c.segIndex, c.segIndex === undefined ? "" : [c.sourceDevice,c.sourcePort,c.targetDevice,c.targetPort], c.cableType,c.cableLength]),
+      cable: c,
+      defaultExcluded: false,
+    });
+  }
+  for (const page of doc.pages ?? []) {
+    if (page.type !== "rack-elevation") continue;
+    for (const rack of page.racks) {
+      raw.push({id: "rack:" + page.id + ":" + rack.id, name: rack.label || "Rack", category: "Equipment", quantity: 1, length: "", location: getRoomLabel(doc.nodes, rack.linkedRoomId), notes: "", detail: rack.heightU + "U · Rack", signature: JSON.stringify([rack.rackType,rack.heightU,rack.depthMm])});
+    }
+    for (const a of page.accessories ?? []) {
+      const rack = page.racks.find(r => r.id === a.rackId);
+      raw.push({id: "rack-accessory:" + page.id + ":" + a.id, name: a.label || RACK_ACCESSORY_LABELS[a.type], category: "Accessory", quantity: 1, length: "", location: rack ? getRoomLabel(doc.nodes,rack.linkedRoomId) : "", notes: "", detail: (rack?.label ?? "") + " · " + a.heightU + "U", signature: JSON.stringify([a.type,a.heightU,a.rackId])});
+    }
+  }
+  for (const m of data.manualItems) raw.push({...m, id: "manual:" + m.id, manual: true, detail: "Manual item", signature: JSON.stringify([m.name,m.category,m.length])});
+  return raw.map(r => {
+    const a = data.assignments[r.id];
+    const sourceId = a?.sourceId !== undefined ? a.sourceId : r.defaultSource ?? "";
+    const counts = Object.fromEntries(STAGES.map(s => [s, a?.signature === r.signature ? Math.min(r.quantity,qty(a.counts?.[s])) : 0])) as ProductionRow["counts"];
+    return {...r, sourceId: data.sources.some(s => s.id === sourceId) ? sourceId : "", excluded: a?.excluded ?? r.defaultExcluded ?? false, counts};
+  });
+}
+export function appliesToStage(row: ProductionRow, data: ProductionData, stage: ProductionStage): boolean {
+  if (row.excluded) return false;
+  const source = data.sources.find(s => s.id === row.sourceId);
+  if ((stage === "packing" || stage === "return") && source?.type === "venue") return false;
+  if ((stage === "teardown" || stage === "return") && row.category === "Consumable") return false;
+  return true;
+}
+export function updateAssignment(data: ProductionData, row: ProductionRow, patch: Partial<ProductionAssignment>): ProductionData {
+  const sourceChanged = patch.sourceId !== undefined && patch.sourceId !== row.sourceId;
+  const exclusionChanged = patch.excluded !== undefined && patch.excluded !== row.excluded;
+  return {...data, assignments: {...data.assignments,[row.id]: {sourceId:row.sourceId,excluded:row.excluded, ...patch, signature:row.signature, counts: sourceChanged || exclusionChanged ? {} : patch.counts ?? row.counts}}};
+}
+const csvSafe = (s: string) => /^[\s]*[=+@-]/.test(s) ? "'" + s : s;
+export function productionCsv(rows: ProductionRow[], data: ProductionData): string {
+  return [
+    ["Item","Category","Qty","Length","Estimated length","Source","Source type","Location","Connection / details","Notes","Excluded",...STAGES],
+    ...rows.map(r => {
+      const source = data.sources.find(s => s.id === r.sourceId);
+      return [r.name,r.category,String(r.quantity),r.length,r.estimatedLength ?? "",source?.name ?? "Unassigned",source?.type ?? "",r.location,r.detail,r.notes,r.excluded ? "Yes" : "No",...STAGES.map(s => appliesToStage(r,data,s) ? String(r.counts[s]) : "N/A")];
+    }),
+  ].map(row => csvRow(row.map(csvSafe))).join("\r\n");
+}
+
+export function groupChecklistRows(rows: ProductionRow[], stage: ProductionStage): ProductionRow[][] {
+  if (stage === "setup" || stage === "teardown") return rows.map(row => [row]);
+  const groups = new Map<string,ProductionRow[]>();
+  for (const row of rows) {
+    const key = JSON.stringify([row.category,row.name,row.length,row.sourceId,row.estimatedLength ?? ""]);
+    const group = groups.get(key);
+    if (group) group.push(row); else groups.set(key,[row]);
+  }
+  return [...groups.values()];
+}
+/** Set an aggregate quantity without overwriting already-completed items unnecessarily. */
+export function setGroupProgress(data: ProductionData, rows: ProductionRow[], stage: ProductionStage, requested: number): ProductionData {
+  const total = rows.reduce((n,r)=>n+r.quantity,0);
+  let delta=Math.max(0,Math.min(total,qty(requested)))-rows.reduce((n,r)=>n+r.counts[stage],0);
+  let next=data;
+  for (const row of delta<0?[...rows].reverse():rows) {
+    const count=row.counts[stage];
+    const change=delta>0?Math.min(delta,row.quantity-count):Math.max(delta,-count);
+    if (change) next=updateAssignment(next,row,{counts:{...row.counts,[stage]:count+change}});
+    delta-=change;
+    if (!delta) break;
+  }
+  return next;
+}

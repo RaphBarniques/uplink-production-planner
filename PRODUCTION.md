@@ -1,0 +1,28 @@
+# EasySchematic — Uplink production extension (v0.1)
+
+Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
+
+## Quick start
+- Docker: extract the archive, run `docker compose up -d --build`, visit http://localhost:8080. To avoid the welcome page visit http://localhost:8080/app.
+- Developer: Node 24 LTS recommended; `npm ci`, `npm run dev`, visit the URL printed by Vite.
+- Build: `npm run build`. Docker also includes the corresponding source archive.
+- Test: `npm test -- src/__tests__/production.test.ts`.
+
+## Workflow
+1. Open or create a schematic normally. In the top menu, choose **Production → Production Inventory**.
+2. Open **Sources**; rename presets or add your actual company, lender, venue and rental provider.
+3. Assign the source in each row or use bulk selection. Venue-provided devices default to the venue source.
+4. Add standalone items (tools, extra cable, power accessories, batteries). Assign sources in the inventory list. Cable length edits update the native cable schedule; patch segment lengths are handled separately.
+5. Exclude any logical link that is not a physical cable. Wireless and direct-attach links are automatically excluded from cable requirements; a logical NDI/Dante stream over existing network infrastructure needs manual exclusion. Native power reports remain available.
+6. Choose Packing, Setup / unpacking, Teardown or Return. Packing/return aggregate like items from the same source; setup/teardown track individual connections. Venue items do not participate in packing/return. Consumables are not expected back.
+7. Export CSV, or File → Save/Save As to store the entire schematic including production data. New blank files start fresh; new-from-template resets checklist counts.
+
+## Scope and limitations
+- This is a first integrated version. Browser auto-save and ordinary project JSON are supported. No new central server DB, persistent multi-event stock reservations, real-time cross-device checklist synchronization, edit conflicts, or custom offline sync service yet. Existing upstream optional cloud services still use upstream API; don't assume project data stays private if explicitly using them.
+- The source list is event-scoped; upstream owned-device stock remains unchanged. The new list is a per-instance breakdown, not an independent purchasing system.
+- Progress is attached to stable row IDs and specification signatures; source changes or selected spec changes reset counts. Diagram deletion removes rows from the visible list; retained metadata can reappear on undo. Manual progress changes are not integrated in diagram undo/redo.
+- Review all calculated cable lengths and power requirements; physical wiring, consumable quantities and unmodeled accessories must be checked by the operator.
+- Setup/teardown of venue equipment is included by default; exclude rows that aren't your responsibility.
+- The production feature is separate from existing Reports; upstream report output is unchanged.
+- Projects are compatible with the upstream schema as an optional versioned extension. An unmodified upstream app may discard the extension when re-saving. Keep backups.
+- To meet AGPL for a deployed modified version, provide corresponding source to its users. Docker includes /production-source.tar.gz; the hosted test build also provides it in Help.

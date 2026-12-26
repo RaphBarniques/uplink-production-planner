@@ -1,0 +1,67 @@
+import type { CableScheduleRow } from "./cableSchedule";
+
+export const STAGES = ["packing", "setup", "teardown", "return"] as const;
+export type ProductionStage = typeof STAGES[number];
+export const SOURCE_TYPES = ["company", "personal", "loan", "venue", "rental", "other"] as const;
+export type SourceType = typeof SOURCE_TYPES[number];
+export const CATEGORIES = ["Equipment", "Cable", "Power", "Adapter", "Accessory", "Consumable", "Other"] as const;
+export type ProductionCategory = typeof CATEGORIES[number];
+export interface ProductionSource { id: string; name: string; type: SourceType }
+export interface ManualProductionItem { id: string; name: string; category: ProductionCategory; quantity: number; length: string; location: string; notes: string }
+export interface ProductionAssignment {
+  sourceId?: string;
+  /** A logical signal path, integrated component, or other item that isn't packed separately. */
+  excluded?: boolean;
+  signature?: string;
+  counts?: Partial<Record<ProductionStage, number>>;
+}
+export interface ProductionData {
+  version: 1;
+  sources: ProductionSource[];
+  manualItems: ManualProductionItem[];
+  assignments: Record<string, ProductionAssignment>;
+}
+export interface ProductionRow {
+  id: string; name: string; category: ProductionCategory; quantity: number;
+  length: string; estimatedLength?: string; location: string; notes: string;
+  detail: string; signature: string; sourceId: string; excluded: boolean;
+  counts: Record<ProductionStage, number>; manual?: boolean; cable?: CableScheduleRow;
+}
+export const defaultProduction = (): ProductionData => ({
+  version: 1,
+  sources: [
+    {id: "company", name: "Company", type: "company"},
+    {id: "personal", name: "Personal", type: "personal"},
+    {id: "venue", name: "Venue", type: "venue"},
+    {id: "loan", name: "Borrowed", type: "loan"},
+    {id: "rental", name: "Rental", type: "rental"},
+  ],
+  manualItems: [], assignments: {},
+});
+const str = (v: unknown): string => typeof v === "string" ? v : "";
+export const productionQuantity = (v: unknown, min = 0): number => typeof v === "number" && Number.isFinite(v) ? Math.min(100000, Math.max(min, Math.floor(v))) : min;
+const record = (v: unknown): Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+/** Defensive parsing of imported extension data. Older schematics simply get defaults. */
+export function normalizeProduction(input: unknown): ProductionData {
+  const raw = record(input);
+  if (raw.version !== 1) return defaultProduction();
+  const seen = new Set<string>();
+  const sources: ProductionSource[] = [];
+  for (const v of Array.isArray(raw.sources) ? raw.sources : []) {
+    const x = record(v); const id = str(x.id); const name = str(x.name).trim();
+    if (!id || !name || seen.has(id) || !SOURCE_TYPES.includes(x.type as SourceType)) continue;
+    seen.add(id); sources.push({id, name, type: x.type as SourceType});
+  }
+  const manualItems: ManualProductionItem[] = [];
+  seen.clear();
+  for (const v of Array.isArray(raw.manualItems) ? raw.manualItems : []) {
+    const x = record(v); const id = str(x.id); const name = str(x.name).trim();
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id); manualItems.push({id, name, category: CATEGORIES.includes(x.category as ProductionCategory) ? x.category as ProductionCategory : "Other", quantity: productionQuantity(x.quantity, 1), length: str(x.length), location: str(x.location), notes: str(x.notes)});
+  }
+  const assignments = Object.fromEntries(Object.entries(record(raw.assignments)).filter(([id]) => /^(device|cable|manual|rack|rack-accessory):/.test(id)).map(([id, v]) => {
+    const x = record(v); const counts = record(x.counts);
+    return [id, {sourceId: str(x.sourceId), excluded: x.excluded === true, signature: str(x.signature), counts: Object.fromEntries(STAGES.map(s => [s, productionQuantity(counts[s])]))}];
+  })) as ProductionData["assignments"];
+  return {version: 1, sources, manualItems, assignments};
+}
