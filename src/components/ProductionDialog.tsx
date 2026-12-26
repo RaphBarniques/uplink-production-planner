@@ -1,3 +1,4 @@
+import DocumentsPanel from "./DocumentsPanel";
 import PackingPanel from "./PackingPanel";
 import { emptyLogistics, rowAllocations } from "../logisticsData";
 import SharedProjectsPanel, { SharedSyncBanner, useProjectSync } from "./SharedProjectsPanel";
@@ -10,7 +11,7 @@ import { checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupPr
 import "./ProductionDialog.css";
 
 const STAGE_LABELS = {packing:"Packing",setup:"Setup / unpacking",teardown:"Teardown",return:"Return"};
-type Tab = "inventory" | "checklist" | "sources" | "issues" | "projects" | "packing";
+type Tab = "inventory" | "checklist" | "sources" | "issues" | "projects" | "packing" | "documents";
 type Grouping = "category" | "source" | "location";
 const DEFAULT_GROUPING: Record<ProductionStage, Grouping> = {packing:"source",setup:"location",teardown:"location",return:"source"};
 const blankManual = (): ManualProductionItem => ({id: "",name:"",category:"Accessory",quantity:1,length:"",location:"",notes:""});
@@ -25,6 +26,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const bundles = useSchematicStore(s=>s.bundles);
   const data = useSchematicStore(s=>s.production);
   const title = useSchematicStore(s=>s.schematicName);
+  const titleBlock = useSchematicStore(s=>s.titleBlock);
   const setProduction = useSchematicStore(s=>s.setProduction);
   const [tab,setTab] = useState<Tab>(initialTab);
   const sync=useProjectSync(tab==="projects",()=>{setSearch("");setSourceFilter("all");setCategory("all");setSelected(new Set());setManual(null);setTab("checklist");});
@@ -122,14 +124,14 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
       <div className="prod-shell">
         <header className="prod-header">
           <div><div className="prod-eyebrow">PRODUCTION</div><h1>{title}</h1></div>
-          <div className="prod-head-actions"><button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Projects home</button>{tab!=="projects"&&tab!=="packing"&&<button onClick={download}>Export CSV</button>}<button onClick={onClose} aria-label="Close production workspace">Close</button></div>
+          <div className="prod-head-actions"><button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Projects home</button>{tab!=="projects"&&tab!=="packing"&&tab!=="documents"&&<button onClick={download}>Export CSV</button>}<button onClick={onClose} aria-label="Close production workspace">Close</button></div>
         </header>
         <nav className="prod-tabs" aria-label="Production workspace">
-          {(["inventory","checklist","packing","sources","issues","projects"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{t==="inventory"?"Manifest":t==="checklist"?"Checklists":t==="packing"?"Packing plan":t==="sources"?"Sources":t==="projects"?"Projects":<>Issues{openIssues.length>0&&<span className="prod-issue-badge">{openIssues.length}</span>}</>}</button>)}
+          {(["inventory","checklist","packing","documents","sources","issues","projects"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{t==="inventory"?"Manifest":t==="checklist"?"Checklists":t==="packing"?"Packing plan":t==="documents"?"Documents":t==="sources"?"Sources":t==="projects"?"Projects":<>Issues{openIssues.length>0&&<span className="prod-issue-badge">{openIssues.length}</span>}</>}</button>)}
         </nav>
         <main className="prod-main">
         {tab!=="projects"&&<SharedSyncBanner sync={sync} onProjects={()=>switchTab("projects")}/>}
-        {tab==="projects"?<SharedProjectsPanel sync={sync} title={title}/>:tab==="packing"?<PackingPanel rows={rows} data={data} title={title} onChange={setProduction}/>:tab==="issues"?<>
+        {tab==="projects"?<SharedProjectsPanel sync={sync} title={title}/>:tab==="documents"?<DocumentsPanel rows={rows} data={data} title={title} titleBlock={titleBlock}/>:tab==="packing"?<PackingPanel rows={rows} data={data} title={title} onChange={setProduction}/>:tab==="issues"?<>
           <div className="prod-issue-heading"><div><h2>Equipment issues</h2><p className="prod-muted">{openIssues.length} open · {data.issues.length-openIssues.length} resolved</p></div><button onClick={()=>switchTab("checklist")}>Open checklists</button></div>
           <div className="prod-toolbar prod-issue-filters">
             <select aria-label="Filter by issue status" value={issueStatus} onChange={e=>setIssueStatus(e.target.value as typeof issueStatus)}><option value="open">Open issues</option><option value="resolved">Resolved issues</option><option value="all">All issues</option></select>
