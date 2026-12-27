@@ -3,8 +3,8 @@
 import type { SchematicFile } from "./types";
 import { registerTypes } from "./typeRegistry";
 import { normalizeTypeDefs } from "./customTypes";
-import { productionRows, normalizeProduction, setGroupProgress, type ProductionStage } from "./production";
-import { crewCheckItems,crewProgressMatches,CREW_STAGES } from "./crewChecklist";
+import { productionRows, normalizeProduction, createIssueDraft, saveProductionIssue, type ProductionIssueType, type ProductionStage } from "./production";
+import { crewCheckItems,crewProgressMatches,CREW_STAGES,setLoggedChecklistProgress } from "./crewChecklist";
 export function crewProject(doc:SchematicFile,stage:ProductionStage){
   registerTypes("document",normalizeTypeDefs(doc.customTypes));
   try{
@@ -21,7 +21,14 @@ export function crewUpdate(doc:SchematicFile,stage:ProductionStage,key:string,ex
   if(!rows||!item||!crewProgressMatches(rows,stage,expected))return {error:"Checklist changed. Refresh and try again."};
   if(!Number.isSafeInteger(done)||done<0||done>item.total)return {error:"Invalid quantity."};
   if(done===expected)return {document:doc,unchanged:true};
-  const next=setGroupProgress(data,rows,stage,done);
-  const event={id,name,at,stage,rowIds:rows.map(r=>r.id),item:[item.name,item.length].filter(Boolean).join(" · ").slice(0,250),from:expected,to:done};
-  return {document:{...doc,production:{...next,crewActivity:[...(data.crewActivity??[]),event].slice(-2000)}}};
+  return {document:{...doc,production:setLoggedChecklistProgress(data,rows,stage,done,name,"crew",id,at)}};
+}
+export function crewReport(doc:SchematicFile,stage:ProductionStage,key:string,type:ProductionIssueType,quantity:number,note:string,name:string,id:string,at:string){
+  const {data,items,groups}=crewProject(doc,stage);
+  if(data.issues.some(i=>i.id===id))return {document:doc,unchanged:true};
+  const rows=groups.get(key),item=items.find(i=>i.key===key);
+  if(!rows||!item)return {error:"Checklist changed. Refresh and try again."};
+  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>item.total||quantity>100000)return {error:"Affected quantity exceeds checklist quantity."};
+  const issue={...createIssueDraft(rows,data,stage,id,at),type,quantity,note,reportedBy:name};
+  return {document:{...doc,production:saveProductionIssue(data,issue)}};
 }

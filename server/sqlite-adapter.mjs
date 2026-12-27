@@ -5,7 +5,7 @@ export function openProjectDb(filename) {
   sqlite.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;");
   // Apply the same schema migration locally, once.
   sqlite.exec("CREATE TABLE IF NOT EXISTS uplink_migrations (name TEXT PRIMARY KEY)");
-  for(const migration of ["0000_shared_projects","0001_stockroom","0002_project_kinds","0003_device_library","0004_crew_links"]){
+  for(const migration of ["0000_shared_projects","0001_stockroom","0002_project_kinds","0003_device_library","0004_crew_links","0005_crew_sharing"]){
     if(sqlite.prepare("SELECT name FROM uplink_migrations WHERE name=?").get(migration))continue;
     sqlite.exec("BEGIN IMMEDIATE");
     try{

@@ -1,5 +1,5 @@
 import { emptyLogistics, rowAllocations } from "./logisticsData";
-import { appliesToStage, stageProgress, stageQuantity, groupChecklistRows, summarizeChecklist, type ProductionData, type ProductionRow, type ProductionStage } from "./production";
+import { appliesToStage, stageProgress, stageQuantity, groupChecklistRows, summarizeChecklist, setGroupProgress, type ProductionData, type ProductionRow, type ProductionStage } from "./production";
 
 export const CREW_STAGES:Record<ProductionStage,string>={packing:"Packing",setup:"Setup / unpacking",teardown:"Teardown",return:"Return"};
 export interface PlannedContainer {name:string;quantity:number}
@@ -38,7 +38,7 @@ export function crewGroupKey(rows:ProductionRow[],data:ProductionData,stage:Prod
 }
 export interface CrewCheckItem {
   key:string;name:string;length:string;room:string;source:string;containers:PlannedContainer[];collectFrom?:string;
-  total:number;done:number;lastChecked?:{name:string;at:string};
+  total:number;done:number;lastChecked?:{name:string;at:string;actor?:"admin"|"crew"};openIssues:number;
 }
 export function crewCheckItems(rows:ProductionRow[],data:ProductionData,stage:ProductionStage):{items:CrewCheckItem[];groups:Map<string,ProductionRow[]>}{
   const groups=new Map<string,ProductionRow[]>(),items:CrewCheckItem[]=[];
@@ -47,9 +47,21 @@ export function crewCheckItems(rows:ProductionRow[],data:ProductionData,stage:Pr
     if(!summary.total)continue;
     groups.set(key,list);
     const ids=new Set(list.map(r=>r.id)),last=(data.crewActivity??[]).findLast(e=>e.stage===stage&&e.rowIds.some(id=>ids.has(id)));
-    items.push({key,name:r.name,length:r.length||(r.estimatedLength?"Est. "+r.estimatedLength:""),room:r.location||"Unassigned area",source:data.sources.find(s=>s.id===r.sourceId)?.name??"Unassigned",containers:checklistContainers(list,data),total:summary.total,done:summary.done,...(stage==="packing"?{collectFrom:checklistStorage(list,data)}:{}),...(last?{lastChecked:{name:last.name,at:last.at}}:{})});
+    items.push({key,name:r.name,length:r.length||(r.estimatedLength?"Est. "+r.estimatedLength:""),room:r.location||"Unassigned area",source:data.sources.find(s=>s.id===r.sourceId)?.name??"Unassigned",containers:checklistContainers(list,data),total:summary.total,done:summary.done,openIssues:data.issues.filter(e=>!e.resolvedAt&&e.stage===stage&&e.rowIds.some(id=>ids.has(id))).length,...(stage==="packing"?{collectFrom:checklistStorage(list,data)}:{}),...(last?{lastChecked:{name:last.name,at:last.at,actor:last.actor}}:{})});
   }
   items.sort((a,b)=>a.room.localeCompare(b.room)||containerSummary(a.containers).localeCompare(containerSummary(b.containers))||a.name.localeCompare(b.name));
   return {items,groups};
 }
 export function crewProgressMatches(rows:ProductionRow[],stage:ProductionStage,expected:number){return rows.reduce((n,r)=>n+stageProgress(r,stage),0)===expected;}
+
+/** Shared event writer for organizer and guest changes. Record only actual changed rows. */
+export function setLoggedChecklistProgress(data:ProductionData,rows:ProductionRow[],stage:ProductionStage,done:number,name:string,actor:"admin"|"crew",id:string,at:string):ProductionData{
+  const from=summarizeChecklist(rows,stage).done;
+  const next=setGroupProgress(data,rows,stage,done);
+  if(next===data||!rows.length)return data;
+  const changed=rows.filter(r=>(next.assignments[r.id]?.counts?.[stage]??0)!==stageProgress(r,stage));
+  if(!changed.length)return next;
+  const to=rows.reduce((n,r)=>n+Math.min(stageQuantity(r,stage),next.assignments[r.id]?.counts?.[stage]??stageProgress(r,stage)),0);
+  const r=rows[0],event={id,name,actor,at,stage,rowIds:changed.map(r=>r.id),item:[r.name,r.length].filter(Boolean).join(" · ").slice(0,250),from,to};
+  return {...next,crewActivity:[...(data.crewActivity??[]),event].slice(-2000)};
+}

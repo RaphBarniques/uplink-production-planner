@@ -138,8 +138,8 @@ export function setIssueResolved(data: ProductionData, id: string, resolvedAt: s
   return {...data,issues:data.issues.map(i=>i.id===id?{...i,resolvedAt}:i)};
 }
 export function issuesCsv(data: ProductionData): string {
-  return [["Status","Phase","Item","Source","Location","Type","Affected quantity","Notes","Reported at","Resolved at","Row IDs"],
-    ...data.issues.map(i=>[i.resolvedAt?"Resolved":"Open",i.stage,i.item,i.source,i.location,i.type,String(i.quantity),i.note,i.createdAt,i.resolvedAt??"",i.rowIds.join("; ")])]
+  return [["Status","Phase","Item","Source","Location","Type","Affected quantity","Notes","Reported at","Resolved at","Row IDs","Reported by"],
+    ...data.issues.map(i=>[i.resolvedAt?"Resolved":"Open",i.stage,i.item,i.source,i.location,i.type,String(i.quantity),i.note,i.createdAt,i.resolvedAt??"",i.rowIds.join("; "),i.reportedBy??""])]
     .map(row=>csvRow(row.map(csvSafe))).join("\r\n");
 }
 

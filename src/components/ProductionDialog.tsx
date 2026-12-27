@@ -1,5 +1,5 @@
 import CrewSharePanel from "./CrewSharePanel";
-import {crewGroups,checklistContainers,checklistStorage,containerSummary} from "../crewChecklist";
+import {crewGroups,checklistContainers,checklistStorage,containerSummary,setLoggedChecklistProgress} from "../crewChecklist";
 import ProjectDetailsPanel from "./ProjectDetailsPanel";
 import SearchableLinkPicker from "./SearchableLinkPicker";
 import DocumentsPanel from "./DocumentsPanel";
@@ -11,7 +11,7 @@ import { createPortal } from "react-dom";
 import { useSchematicStore, cableNamingOptions } from "../store";
 import { cableScheduleEditPatches } from "../cableScheduleEdit";
 import { bulkConnectionPatchTargets } from "../connectionMenu";
-import { checklistStages, summarizeChecklist, setGroupProgress, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, ISSUE_TYPES, type ProductionIssue, type ProductionIssueType, CATEGORIES, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
+import { checklistStages, summarizeChecklist, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, ISSUE_TYPES, type ProductionIssue, type ProductionIssueType, CATEGORIES, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
 import { loadStockroom } from "../stockroomApi";
 import { reconcileStock, linkStock, setRowBox, changeRowSource } from "../stockroomPlanning";
 import "./ProductionDialog.css";
@@ -86,7 +86,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const summary = stages[stage];
   const openIssues = data.issues.filter(i=>!i.resolvedAt);
   const filteredIssues = data.issues.filter(i=>(issueStatus==="all"||(issueStatus==="resolved")===Boolean(i.resolvedAt))&&(issuePhase==="all"||i.stage===issuePhase)&&(!issueRowFilter||i.rowIds.some(id=>issueRowFilter.ids.includes(id)))).slice().reverse();
-  const reportIssue=(items:ProductionRow[])=>setIssueDraft({issue:createIssueDraft(items,data,stage,newId(),new Date().toISOString()),max:Math.min(100000,summarizeChecklist(items,stage).total)});
+  const reportIssue=(items:ProductionRow[])=>setIssueDraft({issue:{...createIssueDraft(items,data,stage,newId(),new Date().toISOString()),reportedBy:"Organizer"},max:Math.min(100000,summarizeChecklist(items,stage).total)});
   const saveIssue=(e:FormEvent)=>{
     e.preventDefault();
     if(!issueDraft || !issueDraft.issue.note.trim() || !Number.isInteger(issueDraft.issue.quantity) || issueDraft.issue.quantity<1 || issueDraft.issue.quantity>issueDraft.max) return;
@@ -114,7 +114,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
     checklist:tab==="checklist"?crewGroups(entry.rows,data,stage).filter(g=>!hideDone||summarizeChecklist(g,stage).remaining>0):[],
   })).filter(entry=>tab!=="checklist" || entry.checklist.length>0).sort((a,b)=>a.label.localeCompare(b.label));
   const selectedRows = displayRows.filter(r=>selected.has(r.id));
-  const setCount=(rs:ProductionRow[],n:number)=>setProduction(setGroupProgress(useSchematicStore.getState().production,rs,stage,n));
+  const setCount=(rs:ProductionRow[],n:number)=>setProduction(setLoggedChecklistProgress(useSchematicStore.getState().production,rs,stage,n,"Organizer","admin",newId(),new Date().toISOString()));
   const downloadIssues=()=>{
     const blob = new Blob(["\ufeff"+issuesCsv(data)],{type:"text/csv;charset=utf-8"});
     const url = URL.createObjectURL(blob);
@@ -157,7 +157,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
     const frame=requestAnimationFrame(()=>document.getElementById("prod-project-"+projectFocus.section)?.scrollIntoView({block:"start"}));
     return()=>cancelAnimationFrame(frame);
   },[tab,projectFocus]);
-  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==="Escape"){e.stopImmediatePropagation();if(issueDraft)setIssueDraft(null);else onClose();}};window.addEventListener("keydown",handler,true);return()=>window.removeEventListener("keydown",handler,true);},[onClose,issueDraft]);
+  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==="Escape"){if(document.querySelector("dialog[open]"))return;e.stopImmediatePropagation();if(issueDraft)setIssueDraft(null);else onClose();}};window.addEventListener("keydown",handler,true);return()=>window.removeEventListener("keydown",handler,true);},[onClose,issueDraft]);
   const sourceSelect=(r:ProductionRow)=><select aria-label={"Source for "+r.name} value={r.sourceId} onChange={e=>setProduction(changeRowSource(data,r,e.target.value))}><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>;
   return createPortal(
     <div className="prod-overlay" role="dialog" aria-modal="true" aria-label="Production workspace" onKeyDown={e=>{if(!(e.ctrlKey||e.metaKey))e.stopPropagation();}}>
@@ -187,7 +187,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
           {issueRowFilter&&<div className="prod-filter-summary"><span>Item: {issueRowFilter.name}</span><button onClick={()=>setIssueRowFilter(null)}>Clear item filter</button></div>}
           {filteredIssues.length===0?<div className="prod-empty">{data.issues.length===0?"Report missing, damaged or substituted equipment from any checklist item.":issueStatus==="open"?"No open issues match this view.":"No issues match this view."}</div>:<div className="prod-issues-list">{filteredIssues.map(issue=><article key={issue.id} className="prod-issue-card">
             <div className="prod-issue-card-header"><strong>{issue.item}</strong><span className={"prod-issue-status "+(issue.resolvedAt?"prod-issue-resolved":"prod-issue-open")}>{issue.resolvedAt?"Resolved":issue.type}</span></div>
-            <small>{[STAGE_LABELS[issue.stage],issue.source,issue.location,"Qty: "+issue.quantity].filter(Boolean).join(" · ")}</small>
+            <small>{[STAGE_LABELS[issue.stage],issue.source,issue.location,"Qty: "+issue.quantity,issue.reportedBy?"Reported by "+issue.reportedBy:""].filter(Boolean).join(" · ")}</small>
             <p>{issue.note}</p>
             {issue.resolvedAt&&<small>Resolved{issue.type?" · "+issue.type:""}</small>}
             <div className="prod-issue-card-actions"><button onClick={()=>editIssue(issue)}>Edit note</button><button className={issue.resolvedAt?"":"prod-primary"} onClick={()=>resolveIssue(issue)}>{issue.resolvedAt?"Reopen":"Resolve"}</button></div>
@@ -228,7 +228,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
             const r=items[0], {total:n,done:current}=summarizeChecklist(items,stage);
             const itemIds=new Set(items.map(x=>x.id));
             const flagged=openIssues.filter(issue=>issue.stage===stage&&issue.rowIds.some(id=>itemIds.has(id))).length;
-            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small className="prod-check-box"><strong>Planned box:</strong> {containerSummary(checklistContainers(items,data))}</small><small><strong>Room:</strong> {r.location||"Unassigned area"}</small>{(stage==="packing"||stage==="return")&&<small>Source: {sourceLabel(r.sourceId)}</small>}{stage==="packing"&&checklistStorage(items,data)&&<small>Collect from: {checklistStorage(items,data)}</small>}{[...new Set(items.map(x=>x.notes).filter(Boolean))].map(note=><small className="prod-item-note" key={note}>{note}</small>)}{(()=>{const last=(data.crewActivity??[]).findLast(e=>e.stage===stage&&e.rowIds.some(id=>itemIds.has(id)));return last?<small>Last crew update: {last.name}</small>:null;})()}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);openProjectSection("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
+            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small className="prod-check-box"><strong>Planned box:</strong> {containerSummary(checklistContainers(items,data))}</small><small><strong>Room:</strong> {r.location||"Unassigned area"}</small>{(stage==="packing"||stage==="return")&&<small>Source: {sourceLabel(r.sourceId)}</small>}{stage==="packing"&&checklistStorage(items,data)&&<small>Collect from: {checklistStorage(items,data)}</small>}{[...new Set(items.map(x=>x.notes).filter(Boolean))].map(note=><small className="prod-item-note" key={note}>{note}</small>)}{(()=>{const last=(data.crewActivity??[]).findLast(e=>e.stage===stage&&e.rowIds.some(id=>itemIds.has(id)));return last?<small>Last update: {last.actor==="admin"?"Organizer":last.name+" (crew)"} · {new Date(last.at).toLocaleString()}</small>:null;})()}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);openProjectSection("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
           })}
           </section>)}
           <p className="prod-muted prod-footnote">Changes are saved to this project and synchronize when linked. Exclude logical signal paths that don't require a separate physical cable.</p>

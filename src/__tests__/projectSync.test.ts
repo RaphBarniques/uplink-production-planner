@@ -81,3 +81,16 @@ describe("shared sync",()=>{
     expect(await sync.syncNow()).toBe(true);expect(puts).toBe(0);expect(s.getState().sharedProject?.revision).toBe(2);
   });
 });
+
+it("merges an independent crew report with organizer checklist progress",async()=>{
+  const {mergeChecklistEdits}=await import("../syncMerge");
+  const base=s.getState().exportToJSON();
+  const prod=base.production!;
+  const issue={id:"report-a",rowIds:["manual:x"],item:"HDMI",source:"Company",location:"Booth",quantity:1,type:"Damaged" as const,stage:"packing" as const,note:"Connector bent",createdAt:"2026-12-27T00:00:00Z",resolvedAt:null,reportedBy:"Alex"};
+  const local={...base,production:{...prod,assignments:{"manual:x":{signature:"x",counts:{packing:1}}},crewActivity:[{id:"event-a",name:"Organizer",actor:"admin" as const,stage:"packing" as const,rowIds:["manual:x"],item:"HDMI",from:0,to:1,at:"2026-12-27T00:00:01Z"}]}};
+  const remote={...base,production:{...prod,issues:[issue]}};
+  const merged=mergeChecklistEdits(base,local,remote);
+  expect(merged?.production?.issues).toEqual([issue]);
+  expect(merged?.production?.assignments["manual:x"].counts?.packing).toBe(1);
+  expect(merged?.production?.crewActivity?.[0].actor).toBe("admin");
+});

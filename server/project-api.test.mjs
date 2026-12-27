@@ -114,11 +114,12 @@ test("crew links limit access to a single phase, keep history, and handle concur
     assert.equal((await request(db,"POST",path,"owner-a",{stage:"all",days:7})).status,400);
     const r=await request(db,"POST",path,"owner-a",{stage:"packing",days:7});assert.equal(r.status,201);
     const link=await r.json();assert.match(link.token,/^[a-f0-9]{64}$/);
-    const links=await (await request(db,"GET",path)).json();assert.equal(links.links.length,1);assert.equal(links.links[0].token,undefined);
+    const links=await (await request(db,"GET",path)).json();assert.equal(links.links.length,1);assert.equal(links.links[0].token,link.token);
+    assert.deepEqual(links.links[0].stages,["packing"]);
     const guest=(method="GET",body,token=link.token,headers={})=>crewApi(new Request("https://planner.test/api/uplink/crew",{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json",...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),db);
     assert.equal((await guest("GET",undefined,"bad")).status,401);
     const view=await (await guest()).json();assert.equal(view.project,"LAN event");assert.equal(view.items.length,2);
-    assert.equal(JSON.stringify(view).includes("Private note"),false);assert.equal(view.stage,"packing");
+    assert.equal(JSON.stringify(view).includes("Private note"),false);assert.equal(JSON.stringify(view).includes(link.token),false);assert.equal(view.stage,"packing");
     const a=view.items.find(i=>i.name==="HDMI"),b=view.items.find(i=>i.name==="Tripod");
     assert.equal(a.room,"Stage");assert.equal(a.containers[0].name,"Unassigned box");
     assert.equal((await guest("POST",{key:a.key,expected:0,done:1,name:""})).status,400);
@@ -136,5 +137,43 @@ test("crew links limit access to a single phase, keep history, and handle concur
     assert.equal((await request(db,"DELETE",path+"/"+link.id,"owner-b")).status,404);
     assert.equal((await request(db,"DELETE",path+"/"+link.id)).status,200);
     assert.equal((await guest()).status,404);
+  }finally{db.close();}
+});
+
+test("recoverable scoped links, atomic batch creation, organizer updates and crew reports",async()=>{
+  const db=openProjectDb(":memory:");
+  const project={...doc,production:{...doc.production,manualItems:[{id:"x",name:"Camera",category:"Equipment",quantity:2,location:"Booth",notes:"Organizer only"}]}};
+  try{
+    const p=await (await request(db,"POST","","owner-a",{document:project})).json(), path="/"+p.id+"/crew-links";
+    const create=async(stages,mode)=>(await (await request(db,"POST",path,"owner-a",{stages,mode,days:7})).json()).links;
+    const [both]=await create(["packing","setup"],"combined");
+    const separate=await create(["teardown","return"],"separate");
+    assert.deepEqual(both.stages,["packing","setup"]);assert.deepEqual(separate.map(x=>x.stages),[["teardown"],["return"]]);
+    assert.equal(new Set([both.token,...separate.map(x=>x.token)]).size,3);
+    const list=await (await request(db,"GET",path)).json();assert.equal(list.links.find(x=>x.id===both.id).token,both.token);
+    assert.equal((await request(db,"GET",path,"owner-b")).status,404);
+    const guest=(stage,body,token=both.token)=>crewApi(new Request("https://planner.test/api/uplink/crew?stage="+stage,{method:body?"POST":"GET",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},...(body?{body:JSON.stringify({...body,stage})}:{})}),db);
+    const view=await (await guest("packing")).json();assert.deepEqual(view.allowedStages,["packing","setup"]);assert.equal(view.stage,"packing");assert.equal((await guest("return")).status,403);
+    const item=view.items[0];
+    assert.equal((await guest("setup",{name:"Jamie",key:item.key,action:"check",expected:0,done:1})).status,409);
+    assert.equal((await guest("return",{name:"Jamie",key:item.key,action:"report",quantity:1,type:"Missing",note:"Lost",reportId:"a".repeat(36)})).status,403);
+    const report={name:"Jamie",key:item.key,action:"report",quantity:1,type:"Damaged",note:"Cracked housing",reportId:crypto.randomUUID()};
+    assert.equal((await guest("packing",{...report,quantity:9})).status,409);
+    const [first,second]=await Promise.all([guest("packing",report),guest("packing",{name:"Casey",key:item.key,expected:0,done:1})]);assert.equal(first.status,200);assert.equal(second.status,200);
+    assert.equal((await guest("packing",report)).status,200);
+    const fresh=await (await guest("packing")).json();assert.equal(fresh.items[0].openIssues,1);assert.equal(fresh.items[0].done,1);assert.equal(JSON.stringify(fresh).includes("Cracked housing"),false);
+    const saved=await (await request(db,"GET","/"+p.id)).json();assert.equal(saved.document.production.issues.length,1);assert.equal(saved.document.production.issues[0].reportedBy,"Jamie");assert.equal(saved.document.production.issues[0].note,"Cracked housing");
+    // Simulate an organizer checklist event stored through the normal project endpoint.
+    const data=saved.document.production,prior=data.crewActivity[0];
+    data.crewActivity.push({...prior,id:crypto.randomUUID(),name:"Organizer",actor:"admin",from:1,to:2,at:new Date().toISOString()});
+    data.assignments["manual:x"].counts.packing=2;
+    assert.equal((await request(db,"PUT","/"+p.id,"owner-a",{document:saved.document,revision:saved.revision})).status,200);
+    const adminView=await (await guest("packing")).json();assert.equal(adminView.items[0].lastChecked.actor,"admin");assert.equal(adminView.items[0].done,2);
+    // Old hash-only records cannot be restored but remain usable.
+    db.prepare("UPDATE crew_links SET stages=NULL,token=NULL WHERE id=?").bind(separate[0].id).run();
+    const legacy=(await (await request(db,"GET",path)).json()).links.find(x=>x.id===separate[0].id);
+    assert.equal(legacy.token,null);assert.deepEqual(legacy.stages,["teardown"]);assert.equal((await guest("teardown",undefined,separate[0].token)).status,200);
+    assert.equal((await request(db,"DELETE",path+"/"+both.id)).status,200);assert.equal((await guest("packing")).status,404);
+    assert.equal((await db.prepare("SELECT token FROM crew_links WHERE id=?").bind(both.id).first()).token,null);
   }finally{db.close();}
 });

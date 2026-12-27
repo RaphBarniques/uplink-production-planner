@@ -21,3 +21,14 @@ describe("crew checklist projection",()=>{
     expect(matrix[0].slice(0,7)).toEqual(Array(7).fill(true));
   });
 });
+
+it("records organizer progress on actually changed rows and leaves unchanged checks alone",async()=>{
+  const {setLoggedChecklistProgress}=await import("../crewChecklist");
+  const initial=defaultProduction(),a=row({counts:{packing:0,setup:0,teardown:0,return:0}}),b=row({id:"manual:y",counts:{packing:0,setup:0,teardown:0,return:0}});
+  const next=setLoggedChecklistProgress(initial,[a,b],"packing",1,"Organizer","admin","event","2026-12-27T00:00:00Z");
+  expect(next.crewActivity?.[0]).toMatchObject({actor:"admin",name:"Organizer",from:0,to:1,rowIds:[a.id]});
+  const checked={...a,counts:{...a.counts,packing:1}};
+  expect(setLoggedChecklistProgress(next,[checked,b],"packing",1,"Organizer","admin","noop","2026-12-27T00:00:01Z")).toBe(next);
+  const publicView=crewCheckItems([checked,b],next,"packing").items[0];
+  expect(publicView.lastChecked?.actor).toBe("admin");
+});

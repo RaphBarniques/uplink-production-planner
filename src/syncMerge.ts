@@ -9,10 +9,10 @@ function metadata(a:ProductionAssignment|undefined){if(!a)return undefined;const
 const normalized=(a:ProductionAssignment|undefined)=>a?{...metadata(a),counts:counts(a)}:undefined;
 const equal=(a:ProductionAssignment|undefined,b:ProductionAssignment|undefined)=>eq(normalized(a),normalized(b));
 /** Only merge if each device changed exclusively assignment/checklist data.
- * Everything else (layout, source definitions, container plan, issues) must
+ * Everything else (layout, source definitions, container plan) must
  * match the common ancestor. Conflicting values are never guessed. */
 export function mergeChecklistEdits(base:SchematicFile,local:SchematicFile,remote:SchematicFile):SchematicFile|null {
-  const prepare=(d:SchematicFile)=>{const p=normalizeProduction(d.production);const {assignments:_assignments,crewActivity:_activity,...rest}=p;return {...d,nodes:d.nodes.map(n=>{const copy={...n} as Record<string,unknown>;for(const k of ["selected","dragging","measured","resizing","positionAbsolute"])delete copy[k];return copy;}),production:rest};};
+  const prepare=(d:SchematicFile)=>{const p=normalizeProduction(d.production);const {assignments:_assignments,crewActivity:_activity,issues:_issues,...rest}=p;return {...d,nodes:d.nodes.map(n=>{const copy={...n} as Record<string,unknown>;for(const k of ["selected","dragging","measured","resizing","positionAbsolute"])delete copy[k];return copy;}),production:rest};};
   if(!eq(prepare(base),prepare(local))||!eq(prepare(base),prepare(remote)))return null;
   const b=normalizeProduction(base.production),l=normalizeProduction(local.production),r=normalizeProduction(remote.production);
   const assignments:Record<string,ProductionAssignment>={};
@@ -32,6 +32,15 @@ export function mergeChecklistEdits(base:SchematicFile,local:SchematicFile,remot
     if(combined.teardown>combined.setup)return null;
     assignments[id]={...mine,counts:combined};
   }
+  // Independent equipment reports and checklist writes may arrive together.
+  const issues:typeof r.issues=[];
+  const oldIssues=new Map(b.issues.map(i=>[i.id,i])),localIssues=new Map(l.issues.map(i=>[i.id,i])),remoteIssues=new Map(r.issues.map(i=>[i.id,i]));
+  for(const id of new Set([...oldIssues.keys(),...remoteIssues.keys(),...localIssues.keys()])){
+    const old=oldIssues.get(id),mine=localIssues.get(id),theirs=remoteIssues.get(id);
+    if(eq(mine,theirs)||eq(theirs,old)){if(mine)issues.push(mine);}
+    else if(eq(mine,old)){if(theirs)issues.push(theirs);}
+    else return null;
+  }
   const crewActivity=[...new Map([...(b.crewActivity??[]),...(r.crewActivity??[]),...(l.crewActivity??[])].map(e=>[e.id,e])).values()].sort((a,b)=>a.at.localeCompare(b.at)).slice(-2000);
-  return {...remote,production:{...r,assignments,...(crewActivity.length?{crewActivity}:{})}};
+  return {...remote,production:{...r,assignments,issues,...(crewActivity.length?{crewActivity}:{})}};
 }
