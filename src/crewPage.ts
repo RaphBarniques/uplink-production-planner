@@ -1,6 +1,6 @@
 import type { CrewCheckItem } from "./crewChecklist";
 type Stage="packing"|"setup"|"teardown"|"return";
-const phases:Record<Stage,string>={packing:"Packing",setup:"Setup / unpacking",teardown:"Teardown",return:"Return"};
+const phases:Record<Stage,string>={packing:"Packing",setup:"Setup",teardown:"Teardown",return:"Return"};
 type View={project:string;stage:Stage;stageLabel:string;allowedStages:Stage[];expiresAt:string;revision:number;items:CrewCheckItem[];error?:string};
 type Action={action:"check";name:string;key:string;stage:Stage;expected:number;done:number}|{action:"report";name:string;key:string;stage:Stage;type:string;quantity:number;note:string;reportId:string};
 const root=document.getElementById("crew")!;
@@ -39,13 +39,15 @@ function render(){
     for(const i of items){
       const row=element("article","",i.done===i.total?"item done":"item"),toggle=button(i.done===i.total?"✓":"",()=>void update(i,i.done===i.total?0:i.total),"check");
       toggle.setAttribute("aria-label",(i.done===i.total?"Uncheck ":"Complete ")+i.name);toggle.setAttribute("aria-pressed",String(i.done===i.total));toggle.disabled=busy||!name;
-      const info=element("div","","info");info.append(element("strong",[i.name,i.length].filter(Boolean).join(" · ")),element("div","Planned box: "+(boxText(i)||"Unassigned box"),"box"),element("div","Room: "+i.room,"room"));
-      if(view.stage==="packing"||view.stage==="return")info.append(element("div","Source: "+i.source,"muted"));
+      const info=element("div","","info");info.append(element("strong",[i.name,i.length].filter(Boolean).join(" · ")),element("div","Planned box: "+(boxText(i)||"Unassigned box"),"box"));
+      if(view.stage!=="setup"&&i.room!=="Unassigned area")info.append(element("div","Room: "+i.room,"room"));
+      if(view.stage==="return")info.append(element("div","Source: "+i.source,"muted"));
       if(view.stage==="packing"&&i.collectFrom)info.append(element("small","Collect from: "+i.collectFrom,"muted"));
-      if(i.lastChecked)info.append(element("small","Last update: "+(i.lastChecked.actor==="admin"?"Organizer":i.lastChecked.name+" (crew)")+" · "+new Date(i.lastChecked.at).toLocaleString(),"muted"));
+      if(i.lastChecked)info.append(element("small","Updated: "+(i.lastChecked.actor==="admin"?"Organizer":i.lastChecked.name+" (crew)")+" · "+new Date(i.lastChecked.at).toLocaleString(undefined,{dateStyle:"short",timeStyle:"short"}),"muted"));
       const report=button("Report issue"+(i.openIssues?" ("+i.openIssues+" open)":""),()=>openReport(i),"report-button");report.disabled=busy||!name;info.append(report);
-      const stepper=element("div","","stepper"),minus=button("−",()=>void update(i,i.done-1)),plus=button("+",()=>void update(i,i.done+1));minus.disabled=busy||!name||i.done===0;plus.disabled=busy||!name||i.done===i.total;minus.setAttribute("aria-label","Decrease "+i.name);plus.setAttribute("aria-label","Increase "+i.name);
-      stepper.append(minus,element("span",i.done+"/"+i.total),plus);row.append(toggle,info,stepper);group.append(row);
+      row.append(toggle,info);
+      if(i.total>1){const stepper=element("div","","stepper"),minus=button("−",()=>void update(i,i.done-1)),plus=button("+",()=>void update(i,i.done+1));minus.disabled=busy||!name||i.done===0;plus.disabled=busy||!name||i.done===i.total;minus.setAttribute("aria-label","Decrease "+i.name);plus.setAttribute("aria-label","Increase "+i.name);
+      stepper.append(minus,element("span",i.done+"/"+i.total),plus);row.append(stepper);}group.append(row);
     }list.append(group);
   }
 }

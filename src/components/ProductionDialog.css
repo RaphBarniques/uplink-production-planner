@@ -234,3 +234,29 @@
 .prod-stock-controls{gap:7px}
 .prod-stock-controls>label{display:flex;flex-direction:column;align-items:stretch}
 @media(max-width:767px){.prod-header{padding:10px 12px}.prod-stage-tabs button{min-height:52px}.prod-check-row{padding:9px}.prod-toolbar{display:flex;gap:6px}.prod-toolbar input[type=search]{flex:1 0 60%;min-width:100px}.prod-check-view{flex:1}.prod-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px}.prod-row-actions{grid-column:2;justify-content:flex-end}.prod-source{grid-column:1}.prod-length{grid-column:2;text-align:right}.prod-length:before{content:"Length: ";color:var(--color-text-muted)}.prod-source .prod-mobile-field-label{display:inline}.prod-source .prod-mobile-field-label:after{content:": "}}
+
+/* Keep the view toggle at its intrinsic width; give the item text room. */
+.prod-toolbar .prod-check-view{flex:0 0 auto;min-width:max-content}
+.prod-check-row{align-items:flex-start}
+.prod-check-info .prod-item-issue-actions{margin-top:3px}
+.prod-check-info .prod-item-issue-actions button{min-height:36px}
+.prod-stage-tabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.prod-stage-tabs button strong{white-space:nowrap}
+@media(max-width:767px){
+  .prod-stage-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .prod-toolbar{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+  .prod-toolbar input[type=search]{grid-column:auto;min-width:0;width:100%}
+  .prod-check-toolbar{grid-template-columns:minmax(0,1fr) auto}
+  .prod-check-toolbar .prod-check-view{grid-column:1/-1;min-width:0;display:flex}
+  .prod-check-view button{min-height:40px}
+  .prod-check-row{display:grid;grid-template-columns:44px minmax(0,1fr);gap:6px 10px}
+  .prod-check-info{grid-column:2}
+  .prod-stepper{grid-column:2;justify-self:end}
+  .prod-header h1{font-size:17px}
+  .prod-head-actions button{white-space:nowrap}
+  .prod-tabs{overflow-x:auto;gap:14px;scrollbar-width:none}
+}
+@media(max-width:360px){
+  .prod-toolbar:not(.prod-check-toolbar){grid-template-columns:1fr 1fr}
+  .prod-toolbar:not(.prod-check-toolbar) input[type=search]{grid-column:1/-1}
+}

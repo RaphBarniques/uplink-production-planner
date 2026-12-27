@@ -1,4 +1,4 @@
-# EasySchematic — Uplink production extension (v1.2.2)
+# EasySchematic — Uplink production extension (v1.2.3)
 
 Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
 
@@ -87,3 +87,7 @@ Organizer checklist changes appear in the same activity log and on crew rows as 
 Project and library synchronization use a compact header indicator; warning text appears only on failure. Settings, item details, filters, allocation editors, equipment/case forms, and print options open as structured dialogs. Checklist essentials and manifest quantities, sources, cable lengths and planned boxes remain visible; technical details and individual editing controls are on each manifest item's **Details** dialog. Bulk source assignment is unchanged.
 
 On Projects, **More actions** contains reuse and deletion. Delete requires explicit confirmation and the current revision. A stale deletion is rejected. Deleting a saved project removes its server record and associated crew links; templates may also be deleted. When deleting the currently open saved project, unsynchronized edits are saved to a browser recovery copy first; the current editor resets to a blank draft, or remains detached if it changed during the request. Global Stockroom and device library are unaffected. Deletion is permanent; use a backup before deleting anything you may need again.
+
+### v1.2.3 mobile refinement
+
+The active saved project is highlighted in its list rather than duplicated; unsaved or offline drafts remain accessible. Project actions use shorter single-line labels and a compact More actions button. Recovery copies are available under Backups. Checklist filters no longer compress the view toggle; single-unit items use the checkbox alone, and repeated grouping information is omitted.

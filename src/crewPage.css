@@ -3,3 +3,8 @@
 .report-button{display:block;font-size:13px;margin-top:7px;padding:5px 9px;min-height:40px;font-weight:600}
 .report-dialog{color:inherit;border:1px solid #c8cdd6;background:#fff;border-radius:12px;padding:0;width:min(450px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}.report-dialog::backdrop{background:#0008}.report-form{display:grid;gap:10px;border:0;margin:0}.report-form h2{padding:0;background:transparent;font-size:20px}.report-form label{display:grid;gap:4px}.report-form select,.report-form textarea{font:inherit;color:inherit;min-height:44px;border:1px solid #c8cdd6;border-radius:8px;background:#fff;padding:8px 12px;width:100%}.report-actions{display:flex;gap:8px;justify-content:flex-end}.report-form .error{font-size:14px}
 @media(prefers-color-scheme:dark){.report-dialog,.report-form select,.report-form textarea{background:#1b2332;border-color:#414b5b}}
+
+.phase-nav button,.namebar button,.report-actions button{white-space:nowrap}
+.report-button{border:0;background:transparent;color:inherit;padding:4px 0;text-decoration:underline;text-underline-offset:3px;min-height:36px;white-space:nowrap}
+.item{padding:10px;gap:8px}
+.info small{display:block}
