@@ -118,3 +118,5 @@ email-signature.html
 
 # Local QA test-report artifacts (test-report skill)
 test-reports/
+
+/server/crew-engine.generated.mjs

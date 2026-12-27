@@ -12,7 +12,7 @@ const equal=(a:ProductionAssignment|undefined,b:ProductionAssignment|undefined)=
  * Everything else (layout, source definitions, container plan, issues) must
  * match the common ancestor. Conflicting values are never guessed. */
 export function mergeChecklistEdits(base:SchematicFile,local:SchematicFile,remote:SchematicFile):SchematicFile|null {
-  const prepare=(d:SchematicFile)=>{const p=normalizeProduction(d.production);const {assignments:_assignments,...rest}=p;return {...d,nodes:d.nodes.map(n=>{const copy={...n} as Record<string,unknown>;for(const k of ["selected","dragging","measured","resizing","positionAbsolute"])delete copy[k];return copy;}),production:rest};};
+  const prepare=(d:SchematicFile)=>{const p=normalizeProduction(d.production);const {assignments:_assignments,crewActivity:_activity,...rest}=p;return {...d,nodes:d.nodes.map(n=>{const copy={...n} as Record<string,unknown>;for(const k of ["selected","dragging","measured","resizing","positionAbsolute"])delete copy[k];return copy;}),production:rest};};
   if(!eq(prepare(base),prepare(local))||!eq(prepare(base),prepare(remote)))return null;
   const b=normalizeProduction(base.production),l=normalizeProduction(local.production),r=normalizeProduction(remote.production);
   const assignments:Record<string,ProductionAssignment>={};
@@ -32,5 +32,6 @@ export function mergeChecklistEdits(base:SchematicFile,local:SchematicFile,remot
     if(combined.teardown>combined.setup)return null;
     assignments[id]={...mine,counts:combined};
   }
-  return {...remote,production:{...r,assignments}};
+  const crewActivity=[...new Map([...(b.crewActivity??[]),...(r.crewActivity??[]),...(l.crewActivity??[])].map(e=>[e.id,e])).values()].sort((a,b)=>a.at.localeCompare(b.at)).slice(-2000);
+  return {...remote,production:{...r,assignments,...(crewActivity.length?{crewActivity}:{})}};
 }

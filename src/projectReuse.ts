@@ -10,6 +10,6 @@ export function reusableProject(source:SchematicFile,name:string):SchematicFile{
   // not inherit the previous event date.
   if(copy.titleBlock)copy.titleBlock={...copy.titleBlock,date:""};
   const production=normalizeProduction(copy.production);
-  copy.production={...production,issues:[],assignments:Object.fromEntries(Object.entries(production.assignments).map(([id,a])=>[id,{...a,counts:{}}]))};
+  copy.production={...production,issues:[],crewActivity:[],assignments:Object.fromEntries(Object.entries(production.assignments).map(([id,a])=>[id,{...a,counts:{}}]))};
   return copy;
 }

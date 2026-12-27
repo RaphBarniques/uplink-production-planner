@@ -183,3 +183,15 @@
   .prod-project-section-toggle{min-height:52px!important}
   .prod-project-actions button{min-height:44px}
 }
+
+.prod-check-box { color:#315cbd; font-weight:600; }
+.prod-check-info .prod-check-box strong { display:inline; font-size:inherit; }
+.prod-crew-panel { margin:12px 0; }
+.prod-crew-body { border:1px solid var(--border,#b9bec9); border-radius:8px; padding:12px; display:grid; gap:12px; margin-top:8px; }
+.prod-crew-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.prod-crew-result { display:grid; gap:8px; }
+.prod-crew-result input { min-width:0; width:100%; }
+.prod-crew-links { display:grid; gap:8px; }
+.prod-crew-links>div { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.prod-crew-links small,.prod-crew-log small { display:block; opacity:.75; }
+.prod-crew-log { padding:8px 0; border-bottom:1px solid var(--border,#b9bec9); overflow-wrap:anywhere; }

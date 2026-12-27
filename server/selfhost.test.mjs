@@ -55,7 +55,7 @@ test("portable restore preserves revisions and owner, refuses nonempty DB, and l
 });
 test("self-host HTTP server protects assets and APIs, persists saved project after process restart",async()=>{
  const dir=mkdtempSync(join(tmpdir(),"uplink-http-")),db=join(dir,"db.sqlite"),assets=join(dir,"dist");
- mkdirSync(assets);writeFileSync(join(assets,"index.html"),"<h1>Planner</h1>");
+ mkdirSync(assets);writeFileSync(join(assets,"index.html"),"<h1>Planner</h1>");writeFileSync(join(assets,"crew.html"),"<h1>Crew checklist</h1>");
  let child;
  async function start(){
   child=spawn(process.execPath,["server/selfhost.mjs"],{env:{...process.env,UPLINK_PASSWORD:"testing-unique-password",UPLINK_USERNAME:"uplink",UPLINK_DB:db,UPLINK_STATIC:assets,UPLINK_PUBLIC_ORIGIN:"",PORT:"0"},stdio:["ignore","pipe","pipe"]});
@@ -68,6 +68,9 @@ test("self-host HTTP server protects assets and APIs, persists saved project aft
   assert.equal((await fetch(base+"/healthz")).status,200);
   assert.equal((await fetch(base+"/",{redirect:"manual"})).status,303);
   assert.equal((await fetch(base+"/api/uplink/projects")).status,401);
+  assert.equal((await fetch(base+"/crew")).status,200);
+  assert.equal((await fetch(base+"/crew.html",{redirect:"manual"})).status,303);
+  assert.equal((await fetch(base+"/api/uplink/crew")).status,401);
   let cookie=await login(base);
   assert.equal((await fetch(base+"/",{headers:{cookie}})).status,200);
   const r=await fetch(base+"/api/uplink/projects",{method:"POST",headers:{cookie,origin:base,"content-type":"application/json"},body:JSON.stringify({document:fixture})});assert.equal(r.status,201);const p=await r.json();

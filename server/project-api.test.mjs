@@ -1,5 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {crewApi,crewLinksApi} from "./crew-api.mjs";
 import {projectApi} from "./project-api.mjs";
 import {openProjectDb} from "./sqlite-adapter.mjs";
 import {mkdtempSync,rmSync} from "node:fs";
@@ -9,7 +10,7 @@ const directory=mkdtempSync(join(tmpdir(),"uplink-db-"));
 const path=join(directory,"test.sqlite");
 const root="https://planner.test/api/uplink/projects";
 function request(db,method,path="",owner="owner-a",body,headers={}){
-  return projectApi(new Request(root+path,{method,headers:{"Content-Type":"application/json",...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),db,owner);
+  return projectApi(new Request(root+path,{method,headers:{"Content-Type":"application/json",...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),db,owner,crewLinksApi);
 }
 const doc={version:44,name:"LAN event",nodes:[],edges:[],production:{version:1,manualItems:[{id:"x",name:"Cable",quantity:10}],issues:[],assignments:{},sources:[]}};
 test("shared projects survive restarts, enforce owner access and reject stale saves atomically",async()=>{
@@ -100,5 +101,40 @@ test("device library is shared per owner, revision checked and deletion markers 
     assert.equal((await request(db,"PUT",endpoint,"owner-a",{revision:1,document:removed})).status,200);
     assert.equal((await request(db,"PUT",endpoint,"owner-a",{revision:2,document})).status,400);
     assert.deepEqual((await (await request(db,"GET",endpoint)).json()).document,removed);
+  }finally{db.close();}
+});
+
+test("crew links limit access to a single phase, keep history, and handle concurrent updates",async()=>{
+  const db=openProjectDb(":memory:");
+  const project={...doc,production:{...doc.production,manualItems:[{id:"a",name:"HDMI",category:"Cable",quantity:2,length:"10 m",location:"Stage",notes:"Private note"},{id:"b",name:"Tripod",category:"Equipment",quantity:1,location:"Booth"}]}};
+  try{
+    const p=await (await request(db,"POST","","owner-a",{document:project})).json(),path="/"+p.id+"/crew-links";
+    assert.equal((await request(db,"GET",path,null)).status,401);
+    assert.equal((await request(db,"POST",path,"owner-b",{stage:"packing",days:7})).status,404);
+    assert.equal((await request(db,"POST",path,"owner-a",{stage:"all",days:7})).status,400);
+    const r=await request(db,"POST",path,"owner-a",{stage:"packing",days:7});assert.equal(r.status,201);
+    const link=await r.json();assert.match(link.token,/^[a-f0-9]{64}$/);
+    const links=await (await request(db,"GET",path)).json();assert.equal(links.links.length,1);assert.equal(links.links[0].token,undefined);
+    const guest=(method="GET",body,token=link.token,headers={})=>crewApi(new Request("https://planner.test/api/uplink/crew",{method,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json",...headers},...(body===undefined?{}:{body:JSON.stringify(body)})}),db);
+    assert.equal((await guest("GET",undefined,"bad")).status,401);
+    const view=await (await guest()).json();assert.equal(view.project,"LAN event");assert.equal(view.items.length,2);
+    assert.equal(JSON.stringify(view).includes("Private note"),false);assert.equal(view.stage,"packing");
+    const a=view.items.find(i=>i.name==="HDMI"),b=view.items.find(i=>i.name==="Tripod");
+    assert.equal(a.room,"Stage");assert.equal(a.containers[0].name,"Unassigned box");
+    assert.equal((await guest("POST",{key:a.key,expected:0,done:1,name:""})).status,400);
+    assert.equal((await guest("POST",null)).status,400);
+    assert.equal((await guest("POST",{key:a.key,expected:0,done:3,name:"Alex"})).status,409);
+    assert.equal((await guest("POST",{key:a.key,expected:0,done:1,name:"Alex"},link.token,{origin:"https://other.test"})).status,403);
+    const changes=await Promise.all([guest("POST",{key:a.key,expected:0,done:1,name:"Alex"}),guest("POST",{key:b.key,expected:0,done:1,name:"Sam"})]);assert.deepEqual(changes.map(x=>x.status),[200,200]);
+    assert.equal((await guest("POST",{key:a.key,expected:0,done:2,name:"Alex"})).status,409);
+    const updated=await (await guest()).json();assert.equal(updated.items.find(i=>i.key===a.key).lastChecked.name,"Alex");assert.equal(updated.items.find(i=>i.key===b.key).done,1);
+    const saved=await (await request(db,"GET","/"+p.id)).json();assert.equal(saved.document.production.crewActivity.length,2);
+    const teardownLink=await (await request(db,"POST",path,"owner-a",{stage:"teardown",days:1})).json();
+    assert.deepEqual((await (await guest("GET",undefined,teardownLink.token)).json()).items,[]);
+    db.prepare("UPDATE crew_links SET expires_at=? WHERE id=?").bind("2000-01-01T00:00:00Z",teardownLink.id).run();
+    assert.equal((await guest("GET",undefined,teardownLink.token)).status,404);
+    assert.equal((await request(db,"DELETE",path+"/"+link.id,"owner-b")).status,404);
+    assert.equal((await request(db,"DELETE",path+"/"+link.id)).status,200);
+    assert.equal((await guest()).status,404);
   }finally{db.close();}
 });

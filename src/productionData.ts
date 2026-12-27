@@ -32,12 +32,16 @@ export interface ProductionIssue {
   createdAt: string;
   resolvedAt: string | null;
 }
+export interface CrewActivity {
+  id:string; name:string; at:string; stage:ProductionStage; rowIds:string[]; item:string; from:number; to:number;
+}
 export interface ProductionData {
   version: 1;
   sources: ProductionSource[];
   manualItems: ManualProductionItem[];
   assignments: Record<string, ProductionAssignment>;
   issues: ProductionIssue[];
+  crewActivity?:CrewActivity[];
   logistics?: Logistics;
 }
 export interface ProductionRow {
@@ -95,5 +99,12 @@ export function normalizeProduction(input: unknown): ProductionData {
       source:str(x.source),location:str(x.location),quantity:productionQuantity(x.quantity,1),
       createdAt:str(x.createdAt),resolvedAt:typeof x.resolvedAt==="string" && x.resolvedAt?x.resolvedAt:null});
   }
-  return {version: 1, sources, manualItems, assignments, issues,...(raw.logistics?{logistics:normalizeLogistics(raw.logistics)}:{})};
+  const crewActivity:CrewActivity[]=[];seen.clear();
+  for(const entry of (Array.isArray(raw.crewActivity)?raw.crewActivity:[]).slice(-2000)){
+    const e=record(entry),id=str(e.id),name=str(e.name).trim().slice(0,80),at=str(e.at).slice(0,40),stage=e.stage as ProductionStage;
+    const rowIds=[...new Set((Array.isArray(e.rowIds)?e.rowIds:[]).filter((r):r is string=>typeof r==="string"&&/^(device|cable|manual|rack|rack-accessory):/.test(r)))].slice(0,1000);
+    if(!id||seen.has(id)||!name||!at||!STAGES.includes(stage)||!rowIds.length)continue;
+    seen.add(id);crewActivity.push({id,name,at,stage,rowIds,item:str(e.item).slice(0,250),from:productionQuantity(e.from),to:productionQuantity(e.to)});
+  }
+  return {version: 1, sources, manualItems, assignments, issues,...(crewActivity.length?{crewActivity}:{}),...(raw.logistics?{logistics:normalizeLogistics(raw.logistics)}:{})};
 }

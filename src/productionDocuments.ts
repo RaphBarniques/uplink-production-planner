@@ -1,5 +1,6 @@
 import { appliesToStage, stageQuantity, stageProgress, type ProductionData, type ProductionRow, type ProductionStage } from "./production";
 import { emptyLogistics, packingGroups, rowAllocations } from "./logisticsData";
+import {checklistContainers,containerSummary} from "./crewChecklist";
 import type { TitleBlock } from "./types";
 
 export const DOCUMENT_TYPES = {
@@ -55,11 +56,11 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
   if((type==="packing"&&!options.packingByBox)||type==="setup"){
     const stage:ProductionStage=type;
     doc.checklist=true;
-    doc.columns=[column("Done",7),column("Item / connection",35),column(remaining?"Remaining":"Required",12),...(remaining?[]:[column("Done qty",10)]),column("Area",17),...visibleSource,...noteColumn];
+    doc.columns=[column("Done",7),column("Item",30),column(remaining?"Remaining":"Required",12),...(remaining?[]:[column("Done qty",10)]),column("Room",17),column("Box / case",20),...visibleSource,...noteColumn];
     const eligible=scoped.filter(r=>appliesToStage(r,data,stage)&&(!remaining||stageQuantity(r,stage)>stageProgress(r,stage)));
     doc.sections=groupBy(eligible,r=>stage==="packing"&&includeSources?r.sourceId:r.location,r=>stage==="packing"&&includeSources?sourceName(r.sourceId):r.location||"No area",r=>{
       const required=stageQuantity(r,stage),done=stageProgress(r,stage),qty=remaining?required-done:required;
-      return {quantity:qty,cells:[!remaining&&required===done?"[x]":"[ ]",join(rowName(r),r.detail,stage==="packing"?rowAllocations(r,log).map(p=>[p.storage?"Collect: "+p.storage:"",p.containerId?"Pack: "+(log.containers.find(c=>c.id===p.containerId)?.name??""):""].filter(Boolean).join(" · ")).filter(Boolean).join("; "):""),String(qty),...(remaining?[]:[String(done)]),r.location||"No area",...sourceCell(r),...noteCell(r)]};
+      return {quantity:qty,cells:[!remaining&&required===done?"[x]":"[ ]",join(rowName(r),stage==="packing"?rowAllocations(r,log).map(p=>p.storage?"Collect: "+p.storage:"").filter(Boolean).join("; "):""),String(qty),...(remaining?[]:[String(done)]),r.location||"No area",containerSummary(checklistContainers([r],data)),...sourceCell(r),...noteCell(r)]};
     });
     doc.notice=(remaining?"Remaining quantities only.":"All eligible quantities; existing progress shown.")+(stage==="packing"?" Venue-provided items are omitted.":" Use the connection schedule for detailed wiring.");
     return doc;
@@ -72,14 +73,14 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
   const rowMap=new Map(eligible.map(r=>[r.id,r]));
   const groups=packingGroups(input,log,sourceName,stage);
   doc.checklist=type!=="contents";doc.pagePerSection=true;
-  doc.columns=[...(doc.checklist?[column("Done",7)]:[]),column("Item / connection",41),column("Qty",10),column("Area",15),...(includeSources?[column("Owner / storage",25)]:[column("Storage",20)]),...noteColumn];
+  doc.columns=[...(doc.checklist?[column("Done",7)]:[]),column("Item",41),column("Qty",10),column("Area",15),...(includeSources?[column("Owner / storage",25)]:[column("Storage",20)]),...noteColumn];
   doc.sections=groups.filter(g=>container==="all"||g.key===container).map(g=>({
     key:g.key,title:g.name,description:join(g.destination?"Return to: "+g.destination:"",g.key==="verify"?g.notes:includeNotes?g.notes:""),
     lines:g.lines.map(l=>{
       const r=rowMap.get(l.rowId)!;
       // Always retain verification instructions, even if optional notes are hidden.
       const verification=g.key==="verify"?l.notes.replace(r.notes,"").replace(/^\s*·\s*/,""):"";
-      const detail=join(l.name,length(r),l.detail,verification);
+      const detail=join(l.name,length(r),type==="contents"?l.detail:"",verification);
       return {quantity:l.quantity,cells:[...(doc.checklist?["[ ]"]:[]),detail,String(l.quantity),r.location||"No area",join(includeSources?l.source:"",l.storage),...(includeNotes?[r.notes]:[])]};
     })
   }));

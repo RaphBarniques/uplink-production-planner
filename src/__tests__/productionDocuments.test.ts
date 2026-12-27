@@ -57,6 +57,9 @@ describe("production documents",()=>{
     const rows=[row()];const before=JSON.stringify(rows);
     const remaining=doc("setup",rows);const full=doc("setup",rows,{remaining:false});
     expect(remaining.sections[0].lines[0].quantity).toBe(7);
+    expect(JSON.stringify(remaining)).toContain("Box A");
+    expect(JSON.stringify(remaining)).toContain("Booth");
+    expect(JSON.stringify(remaining)).not.toContain("Camera → Switcher");
     expect(full.sections[0].lines[0].cells.slice(2,4)).toEqual(["10","3"]);
     expect(JSON.stringify(rows)).toBe(before);
   });

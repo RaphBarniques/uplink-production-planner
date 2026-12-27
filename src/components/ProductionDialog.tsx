@@ -1,3 +1,5 @@
+import CrewSharePanel from "./CrewSharePanel";
+import {crewGroups,checklistContainers,checklistStorage,containerSummary} from "../crewChecklist";
 import ProjectDetailsPanel from "./ProjectDetailsPanel";
 import SearchableLinkPicker from "./SearchableLinkPicker";
 import DocumentsPanel from "./DocumentsPanel";
@@ -9,7 +11,7 @@ import { createPortal } from "react-dom";
 import { useSchematicStore, cableNamingOptions } from "../store";
 import { cableScheduleEditPatches } from "../cableScheduleEdit";
 import { bulkConnectionPatchTargets } from "../connectionMenu";
-import { checklistStages, summarizeChecklist, visibleChecklistGroups, setGroupProgress, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, ISSUE_TYPES, type ProductionIssue, type ProductionIssueType, CATEGORIES, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
+import { checklistStages, summarizeChecklist, setGroupProgress, createIssueDraft, saveProductionIssue, setIssueResolved, issuesCsv, ISSUE_TYPES, type ProductionIssue, type ProductionIssueType, CATEGORIES, productionRows, SOURCE_TYPES, STAGES, updateAssignment, type ManualProductionItem, type ProductionCategory, type ProductionRow, type ProductionStage, type SourceType } from "../production";
 import { loadStockroom } from "../stockroomApi";
 import { reconcileStock, linkStock, setRowBox, changeRowSource } from "../stockroomPlanning";
 import "./ProductionDialog.css";
@@ -30,8 +32,8 @@ function ProjectSettingsSection({id,title,summary,open,onToggle,children}:{id:Pr
     <div hidden={!open} id={"prod-project-content-"+id} className="prod-project-section-content">{open&&children}</div>
   </section>;
 }
-type Grouping = "category" | "source" | "location";
-const DEFAULT_GROUPING: Record<ProductionStage, Grouping> = {packing:"source",setup:"location",teardown:"location",return:"source"};
+type Grouping = "category" | "source" | "location" | "container";
+const DEFAULT_GROUPING: Record<ProductionStage, Grouping> = {packing:"source",setup:"location",teardown:"container",return:"container"};
 const blankManual = (): ManualProductionItem => ({id: "",name:"",category:"Accessory",quantity:1,length:"",location:"",notes:""});
 const newId = () => typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
 
@@ -77,7 +79,6 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   useEffect(()=>{if(tab==="project"||!stock||useSchematicStore.getState().production!==data)return;const next=reconcileStock(data,rows,stock);if(next!==data)setProduction(next);},[tab,stock,data,rows,setProduction]);
   const usage=useMemo(()=>stockUsage(rows,data.logistics??emptyLogistics()),[rows,data]);
   const [addStockId,setAddStockId]=useState("");
-  const packingLabel=(r:ProductionRow)=>rowAllocations(r,data.logistics??emptyLogistics()).map(p=>p.quantity+" × "+(data.logistics?.containers.find(c=>c.id===p.containerId)?.name??"Unassigned box")+(p.storage?" · "+p.storage:"")).join("; ");
   const sourceLabel = (id:string) => data.sources.find(s=>s.id===id)?.name ?? "Unassigned";
   const update = (row:ProductionRow, patch: Parameters<typeof updateAssignment>[2]) => setProduction(updateAssignment(useSchematicStore.getState().production,row,patch));
   const active = rows.filter(r=>!r.excluded);
@@ -96,21 +97,21 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const resolveIssue=(issue:ProductionIssue)=>setProduction(setIssueResolved(useSchematicStore.getState().production,issue.id,issue.resolvedAt?null:new Date().toISOString()));
   const stageRows = summary.rows;
   const relevant = tab === "checklist" ? stageRows : rows;
-  const filtered = relevant.filter(r => (!search || [r.name,r.detail,r.location,r.notes,sourceLabel(r.sourceId),r.length].join(" ").toLowerCase().includes(search.toLowerCase())) && (sourceFilter==="all" || r.sourceId===sourceFilter) && (category==="all" || r.category===category));
+  const filtered = relevant.filter(r => (!search || [r.name,tab==="checklist"?containerSummary(checklistContainers([r],data)):r.detail,r.location,r.notes,sourceLabel(r.sourceId),r.length].join(" ").toLowerCase().includes(search.toLowerCase())) && (sourceFilter==="all" || r.sourceId===sourceFilter) && (category==="all" || r.category===category));
   const displayRows = filtered;
   const filteredSummary = summarizeChecklist(filtered,stage);
   const hasFilters = Boolean(search || sourceFilter!=="all" || category!=="all");
   const clearFilters = () => {setSearch("");setSourceFilter("all");setCategory("all");};
   const grouped = new Map<string,{label:string;rows:ProductionRow[]}>();
   for(const r of displayRows) {
-    const label = group==="source" ? sourceLabel(r.sourceId) : group==="location" ? (r.location || "No location") : r.category;
+    const label = group==="source" ? sourceLabel(r.sourceId) : group==="location" ? (r.location || "No location") : group==="container" ? containerSummary(checklistContainers([r],data)) : r.category;
     const key = group==="source" ? r.sourceId : label;
     const existing = grouped.get(key);
     if(existing) existing.rows.push(r); else grouped.set(key,{label,rows:[r]});
   }
   const groupEntries = [...grouped].map(([key,entry])=>({
     key,...entry,summary:summarizeChecklist(entry.rows,stage),
-    checklist:tab==="checklist"?visibleChecklistGroups(entry.rows,stage,hideDone):[],
+    checklist:tab==="checklist"?crewGroups(entry.rows,data,stage).filter(g=>!hideDone||summarizeChecklist(g,stage).remaining>0):[],
   })).filter(entry=>tab!=="checklist" || entry.checklist.length>0).sort((a,b)=>a.label.localeCompare(b.label));
   const selectedRows = displayRows.filter(r=>selected.has(r.id));
   const setCount=(rs:ProductionRow[],n:number)=>setProduction(setGroupProgress(useSchematicStore.getState().production,rs,stage,n));
@@ -205,11 +206,12 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
             <progress aria-label={STAGE_LABELS[stage]+" overall progress"} max={summary.total||1} value={summary.done}/>
             {stage==="teardown"&&<p className="prod-muted prod-stage-hint">Only items marked unpacked in Setup / unpacking need teardown. Unused packed items still need to be returned.</p>}
           </div>}
+          {tab==="checklist"&&<CrewSharePanel projectId={sync.link?.id} project={title} stage={stage} data={data} onSync={()=>openProjectSection("sync")}/>}
           <div className="prod-toolbar">
             <input aria-label="Search items" type="search" placeholder="Search equipment, cables, rooms…" value={search} onChange={e=>setSearch(e.target.value)}/>
             <select aria-label="Filter by source" value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)}><option value="all">All sources</option><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
             <select aria-label="Filter by category" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select>
-            <select aria-label="Group by" value={group} onChange={e=>setGroup(e.target.value as Grouping)}><option value="category">Group by category</option><option value="source">Group by source</option><option value="location">Group by location</option></select>
+            <select aria-label="Group by" value={group} onChange={e=>setGroup(e.target.value as Grouping)}><option value="category">Group by category</option><option value="source">Group by source</option><option value="location">Group by room</option>{tab==="checklist"&&<option value="container">Group by box / case</option>}</select>
             {tab==="inventory"?<button className="prod-primary" onClick={()=>setManual(blankManual())}>+ Add item</button>:<div className="prod-check-view" role="group" aria-label="Checklist view"><button aria-pressed={!hideDone} onClick={()=>setHideDone(false)}>All items</button><button aria-pressed={hideDone} onClick={()=>setHideDone(true)}>Remaining</button></div>}
           </div>
           {hasFilters&&<div className="prod-filter-summary"><span>{tab==="checklist"?filteredSummary.remaining+" remaining of "+filteredSummary.total+" matching items":filtered.reduce((n,r)=>n+r.quantity,0)+" matching items"}</span><button onClick={clearFilters}>Clear filters</button></div>}
@@ -226,7 +228,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
             const r=items[0], {total:n,done:current}=summarizeChecklist(items,stage);
             const itemIds=new Set(items.map(x=>x.id));
             const flagged=openIssues.filter(issue=>issue.stage===stage&&issue.rowIds.some(id=>itemIds.has(id))).length;
-            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small>{[sourceLabel(r.sourceId),items.length===1?r.location:"",items.length===1?r.detail:items.length+" diagram / manual entries"].filter(Boolean).join(" · ")}</small>{items.length===1&&packingLabel(r)&&<small>{packingLabel(r)}</small>}{items.length===1&&r.notes&&<small className="prod-item-note">{r.notes}</small>}{items.length>1&&<details className="prod-check-details"><summary>Item details</summary><ul>{items.map(x=><li key={x.id}>{[x.location,x.detail,x.notes,packingLabel(x)].filter(Boolean).join(" · ")}</li>)}</ul></details>}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);openProjectSection("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
+            return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small className="prod-check-box"><strong>Planned box:</strong> {containerSummary(checklistContainers(items,data))}</small><small><strong>Room:</strong> {r.location||"Unassigned area"}</small>{(stage==="packing"||stage==="return")&&<small>Source: {sourceLabel(r.sourceId)}</small>}{stage==="packing"&&checklistStorage(items,data)&&<small>Collect from: {checklistStorage(items,data)}</small>}{[...new Set(items.map(x=>x.notes).filter(Boolean))].map(note=><small className="prod-item-note" key={note}>{note}</small>)}{(()=>{const last=(data.crewActivity??[]).findLast(e=>e.stage===stage&&e.rowIds.some(id=>itemIds.has(id)));return last?<small>Last crew update: {last.name}</small>:null;})()}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);openProjectSection("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
           })}
           </section>)}
           <p className="prod-muted prod-footnote">Changes are saved to this project and synchronize when linked. Exclude logical signal paths that don't require a separate physical cable.</p>

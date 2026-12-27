@@ -1,4 +1,4 @@
-# EasySchematic — Uplink production extension (v1.1.5)
+# EasySchematic — Uplink production extension (v1.2.0)
 
 Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
 
@@ -67,3 +67,11 @@ User Templates (Create New Device → Save as User Template) now automatically s
 
 ### Project settings
 The **Project** production tab gathers project name, venue, event date, production company, drawing details, equipment sources, equipment issues and project synchronization. Sections expand as needed; item-specific issue links still open the filtered issue log. Event details use the existing title block fields and are shared with production documents, without creating duplicate venue records. Manifest, checklists, packing plan and documents remain separate.
+
+## Crew checklists (v1.2.0, self-hosted)
+
+Checklists prioritize item and length, planned box/case, setup room, and relevant source. Technical connection details remain on the manifest/connection schedule. Packing and setup documents show planned boxes; box-based teardown and return documents keep their destination grouping. Mixed or partial container allocations are **planned** quantities, not verified physical contents.
+
+Open a synchronized project's **Checklists**, select the phase, and open **Share live checklist / QR**. Create a phase-specific link (1–30 days, default 7), copy/share it or download the printable scannable QR PDF. Save the URL at creation; the server stores only its SHA-256 hash. Revoke an active link at any time. Helpers open the link without an account, enter a self-reported name, and can update checklist quantities for that phase only. The main project, Stockroom, schematic, private notes and other phases are not shared. The link is a bearer capability: anyone who has it can change that phase; keep it within the crew. Names are not verified identities. Crew activity records the name, time and before/after quantity; the most recent 2,000 events remain in the project.
+
+The phone view polls every five seconds while visible and saves directly to the synchronized project. It requires connectivity; failed writes are not queued. Concurrent writes are optimistic and stale counts must be refreshed. The main planner continues to use its existing autosave and conflict handling. Only unpacked items appear in teardown. Links are not included in portable workspace backups; create new links after a portable restore. The SQLite database migration runs automatically. If an external authentication gateway is used, permit unauthenticated access only to /crew and /api/uplink/crew, leaving normal planner paths protected. The self-host login remains required for link management.

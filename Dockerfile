@@ -9,6 +9,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY --from=builder /app/dist ./dist
 COPY server ./server
+COPY --from=builder /app/server/crew-engine.generated.mjs ./server/crew-engine.generated.mjs
 COPY drizzle ./drizzle
 RUN mkdir -p /data && chown node:node /data
 USER node

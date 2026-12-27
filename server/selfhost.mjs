@@ -1,3 +1,4 @@
+import {crewApi,crewApiPath,crewLinksApi} from "./crew-api.mjs";
 import http from "node:http";
 import {mkdirSync, statSync, createReadStream, readFileSync} from "node:fs";
 import {resolve, dirname, extname, sep} from "node:path";
@@ -27,8 +28,14 @@ const server=http.createServer(async(req,res)=>{
     const authResponse=await auth.handle(request);
     if(authResponse){send(authResponse,res);return;}
     if(url.pathname==="/api/uplink/runtime"&&req.method==="GET"){send(Response.json({mode:"selfhost",authenticated:auth.authenticated(request)},{headers:{"Cache-Control":"no-store"}}),res);return;}
+    // The public app is a standalone document with no private app assets or credentials.
+    if(url.pathname===crewApiPath){send(await crewApi(request,db),res);return;}
+    if(url.pathname==="/crew"&&["GET","HEAD"].includes(req.method)){
+      const html=readFileSync(resolve(root,"crew.html"));
+      res.writeHead(200,{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});res.end(req.method==="HEAD"?undefined:html);return;
+    }
     if(!auth.authenticated(request)){send(auth.requireLogin(request),res);return;}
-    if(url.pathname.startsWith(projectApiPath)){send(await projectApi(request,db,"selfhost-owner"),res);return;}
+    if(url.pathname.startsWith(projectApiPath)){send(await projectApi(request,db,"selfhost-owner",crewLinksApi),res);return;}
     if(!["GET","HEAD"].includes(req.method)){res.writeHead(405).end();return;}
     let target=resolve(root,"."+decodeURIComponent(url.pathname));
     if(target!==root&&!target.startsWith(root+sep)){res.writeHead(404).end();return;}

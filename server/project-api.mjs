@@ -22,10 +22,12 @@ async function readDocument(request) {
   return {doc,revision:body.revision,kind:body.kind};
 }
 const META = "id, name, revision, updated_at AS updatedAt, kind";
-export async function projectApi(request,db,owner) {
+export async function projectApi(request,db,owner,crewLinksApi) {
   const url=new URL(request.url);
   if(!owner)return fail("Sign in to access shared projects.",401);
   if(!db)return fail("Shared storage is not configured.",503);
+  const crewMatch=url.pathname.match(/^\/api\/uplink\/projects\/([a-f0-9-]{36})\/crew-links(?:\/([a-f0-9-]{36}))?$/);
+  if(crewMatch)return crewLinksApi?crewLinksApi(request,db,owner,crewMatch[1],crewMatch[2]):fail("Crew links require the self-hosted planner.",501);
   if(url.pathname===ROOT+"/device-library")return deviceLibraryApi(request,db,owner);
   if(url.pathname===ROOT+"/stockroom")return stockroomApi(request,db,owner);
   if(url.pathname===ROOT+"/backup-index"){
