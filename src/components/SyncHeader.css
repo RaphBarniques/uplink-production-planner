@@ -1,0 +1,6 @@
+.sync-header-state{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;line-height:1.3;color:var(--color-text-muted,#64748b);min-width:0;flex-wrap:wrap}
+.sync-header-dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex-shrink:0}
+.sync-header-warning{color:#b45309}
+.sync-header-warning .sync-header-dot{background:#d97706}
+.sync-header-reason{font-size:11px;overflow-wrap:anywhere;max-width:420px}
+@media(max-width:650px){.sync-header-reason{flex-basis:100%;max-width:100%}}

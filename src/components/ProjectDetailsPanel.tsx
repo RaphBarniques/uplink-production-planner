@@ -1,3 +1,4 @@
+import WorkspaceDialog from "./WorkspaceDialog";
 import { useEffect, useState } from "react";
 import { useSchematicStore } from "../store";
 import type { TitleBlock } from "../types";
@@ -18,6 +19,7 @@ const drawingFields = [
 export default function ProjectDetailsPanel() {
   const name = useSchematicStore(s => s.schematicName);
   const titleBlock = useSchematicStore(s => s.titleBlock);
+  const [drawingOpen,setDrawingOpen]=useState(false);
   const [nameDraft, setNameDraft] = useState(name);
   useEffect(() => setNameDraft(name), [name]);
   const saveName = () => {
@@ -36,10 +38,8 @@ export default function ProjectDetailsPanel() {
       </label>
       {eventFields.map(({key,label,placeholder})=><label key={key}>{label}<input value={titleBlock[key]??""} placeholder={placeholder} maxLength={250} onChange={e=>update(key,e.target.value)}/></label>)}
     </div>
-    <details className="prod-project-drawing">
-      <summary>Drawing details</summary>
+    <button onClick={()=>setDrawingOpen(true)}>Drawing details</button>{drawingOpen&&<WorkspaceDialog title="Drawing details" onClose={()=>setDrawingOpen(false)}>
       <div className="prod-project-fields">{drawingFields.map(({key,label})=><label key={key}>{label}<input value={titleBlock[key]??""} maxLength={250} onChange={e=>update(key,e.target.value)}/></label>)}</div>
-    </details>
-    <p className="prod-muted">Event details are also used in the schematic title block and exported production documents.</p>
+    </WorkspaceDialog>}
   </>;
 }

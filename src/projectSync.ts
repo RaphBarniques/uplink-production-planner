@@ -1,7 +1,7 @@
 import { startDeviceLibrarySync } from "./deviceLibrarySync";
 import { create } from "zustand";
 import { useSchematicStore } from "./store";
-import { createSharedProject, readSharedProject, readSharedProjectIfChanged, updateSharedProject, SharedProjectError, type SharedProjectMeta, type SharedProjectLink } from "./sharedProjects";
+import { createSharedProject, deleteSharedProject, readSharedProject, readSharedProjectIfChanged, updateSharedProject, SharedProjectError, type SharedProjectMeta, type SharedProjectLink } from "./sharedProjects";
 import { getBaseline, rememberBaseline } from "./projectBaseline";
 import { mergeChecklistEdits } from "./syncMerge";
 import type { SchematicFile } from "./types";
@@ -102,6 +102,33 @@ export function createSyncProject():Promise<boolean>{
     if(!sameIdentity(s))return false;
     attach(meta,s.hash,s.doc);setStatus("saved");return true;
   });
+}
+/** Deleting a shared project never discards unsynchronized local edits. */
+export async function removeSyncProject(meta:SharedProjectMeta):Promise<void>{
+  if(pending)await pending;
+  if(pending)throw new Error("Synchronization is busy. Try again.");
+  // Serialize deletion against the background autosave loop, but do not turn
+  // an unrelated row deletion failure into a sync error on the open project.
+  const initial=snapshot();
+  const isCurrent=initial.link?.id===meta.id;
+  if(isCurrent&&initial.link?.fingerprint!==initial.hash){
+    try{localStorage.setItem("uplink-recovery:"+Date.now()+":"+Math.random().toString(36).slice(2),JSON.stringify(initial.doc));}
+    catch{throw new Error("Cannot preserve local edits. Download a backup before deleting.");}
+  }
+  let failure:unknown;
+  await exclusive(async()=>{
+    try{
+      await deleteSharedProject(meta.id,meta.revision);
+      if(store.getState().sharedProject?.id===meta.id){
+        // If a local edit arrived during deletion, keep it detached as a draft.
+        if(sameIdentity(initial)&&snapshot().hash===initial.hash){store.getState().newSchematic();}
+        else store.getState().setSharedProject(null);
+        store.getState().saveToLocalStorage();setStatus("local");
+      }
+      return true;
+    }catch(e){failure=e;return false;}
+  });
+  if(failure)throw failure;
 }
 export function downloadLocalBackup(doc=store.getState().exportToJSON()){
   const url=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:"application/json"}));

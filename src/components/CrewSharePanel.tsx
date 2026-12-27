@@ -26,8 +26,8 @@ export default function CrewSharePanel({projectId,project,stage,data,onSync}:{pr
       <div className="prod-crew-dialog-inner"><header><h2>{tab==="share"?"Share checklists":"Checklist activity"}</h2><button onClick={()=>dialog.current?.close()} aria-label="Close sharing dialog">Close</button></header>
       <nav className="prod-crew-actions" aria-label="Sharing dialog"><button aria-pressed={tab==="share"} onClick={()=>{setTab("share");void refresh();}}>Links</button><button aria-pressed={tab==="activity"} onClick={()=>setTab("activity")}>Activity</button></nav>
       {tab==="share"?<>
-        {!projectId?<><p className="prod-muted">Save this project to enable live links.</p><button onClick={()=>{dialog.current?.close();onSync();}}>Enable synchronization</button></>:<>
-          <p className="prod-muted">Choose the phases helpers can check off or report issues in. No login required.</p>
+        {!projectId?<><p className="prod-muted">Synchronization required.</p><button onClick={()=>{dialog.current?.close();onSync();}}>Enable synchronization</button></>:<>
+          <small>No login required.</small>
           <div className="prod-crew-create"><div className="prod-crew-choice-head"><strong>Checklist phases</strong><button onClick={()=>setSelected([...STAGES])}>Select all</button></div>
           <div className="prod-crew-phase-grid">{STAGES.map(s=><label key={s}><input type="checkbox" checked={selected.includes(s)} onChange={e=>setSelected(old=>e.target.checked?[...old,s]:old.filter(x=>x!==s))}/>{CREW_STAGES[s]}</label>)}</div>
           <label>Link type<select value={mode} onChange={e=>setMode(e.target.value as typeof mode)}><option value="combined">One link for selected phases</option><option value="separate">Separate link per phase</option></select></label>

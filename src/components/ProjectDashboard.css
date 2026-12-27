@@ -11,3 +11,13 @@
 @media(max-width:650px){.project-tabs button{flex:1}.project-copy-menu{flex:1}.project-copy-menu summary{text-align:center}.project-copy-menu>div{right:0;left:auto}.project-draft .project-actions{align-items:stretch}}
 
 .project-home .update-pill button{color:white;background:#ffffff26;border-color:#ffffff55;min-height:36px}
+.project-brand .sync-header-state{display:flex;margin-top:4px}
+.project-more-actions{display:grid;gap:8px}
+.project-more-actions button{text-align:left}
+.project-home-main{padding-top:20px}
+.project-home h1{margin-bottom:16px;font-size:26px}
+.project-draft,.project-row{padding:14px}
+.project-draft{margin-bottom:18px}
+.project-tabs{margin-bottom:12px}
+.project-list-heading{justify-content:flex-end}
+@media(max-width:650px){.project-home-header{align-items:flex-start;flex-wrap:wrap}.project-home-header .project-actions{flex:1 1 auto}.project-home-main{padding-top:16px}}

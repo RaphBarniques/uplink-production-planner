@@ -1,4 +1,4 @@
-# EasySchematic — Uplink production extension (v1.2.1)
+# EasySchematic — Uplink production extension (v1.2.2)
 
 Based on the user-provided upstream EasySchematic 0.45.1 source at c8d32816e3112ca14f3fc6fa7841403e00d0f046, copyright upstream authors, AGPL-3.0. This is a modified version, not a replacement editor. Changes: project-scoped production model, integrated menu and responsive workspace, automatic inventory, source assignment, supplemental items, checklists, CSV export, tests, Docker source packaging. See LICENSE for terms.
 
@@ -81,3 +81,9 @@ The phone view polls every five seconds while visible and saves directly to the 
 Use **Share checklist** to open the sharing dialog. Select one or more phases and choose a single combined link or separate links in one batch. Existing active links created in v1.2.1 can be viewed, copied, shared or printed again; all active recoverable links can be printed as a multipage QR PDF. The authenticated link-management API retrieves the bearer token from SQLite, so protect the database and raw SQLite backups. Pre-v1.2.1 links remain valid until revoked/expired, but cannot be reconstructed from their stored hashes; create replacements when necessary. Revocation also clears the stored recoverable token. A shared link grants only its selected phases; helpers can switch between them without signing in.
 
 Organizer checklist changes appear in the same activity log and on crew rows as **Organizer**, distinguished from a self-reported crew name. Crew can report missing, damaged, substituted or other equipment issues with description and quantity, including when viewing completed items. Reports arrive in Project → Equipment issues, with reporter name; they do not change quantities automatically. Crew can see the number of open reports on each item, not private report notes or the rest of the project. Independent new reports and checklist changes merge during sync; competing changes to the same report require conflict resolution.
+
+### v1.2.2 interface cleanup and deletion
+
+Project and library synchronization use a compact header indicator; warning text appears only on failure. Settings, item details, filters, allocation editors, equipment/case forms, and print options open as structured dialogs. Checklist essentials and manifest quantities, sources, cable lengths and planned boxes remain visible; technical details and individual editing controls are on each manifest item's **Details** dialog. Bulk source assignment is unchanged.
+
+On Projects, **More actions** contains reuse and deletion. Delete requires explicit confirmation and the current revision. A stale deletion is rejected. Deleting a saved project removes its server record and associated crew links; templates may also be deleted. When deleting the currently open saved project, unsynchronized edits are saved to a browser recovery copy first; the current editor resets to a blank draft, or remains detached if it changed during the request. Global Stockroom and device library are unaffected. Deletion is permanent; use a backup before deleting anything you may need again.

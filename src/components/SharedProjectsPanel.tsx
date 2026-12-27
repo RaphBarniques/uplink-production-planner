@@ -1,3 +1,4 @@
+import DeviceLibrarySyncIndicator from "./DeviceLibrarySyncIndicator";
 import { useEffect, useState } from "react";
 import { useSchematicStore } from "../store";
 import { listSharedProjects, type SharedProjectMeta } from "../sharedProjects";
@@ -21,16 +22,8 @@ export function useProjectSync(active:boolean,onOpened:()=>void) {
   return {link,projects,busy:status.busy||loading,message:link?syncLabel(status.status):"",error:status.error||error,conflict:status.conflict,refresh,save,open,backup:()=>downloadLocalBackup()};
 }
 type Sync=ReturnType<typeof useProjectSync>;
-export function SharedSyncBanner({sync,onProjects}:{sync:Sync;onProjects:()=>void}) {
-  return <div className="prod-sync-banner">
-    <div><strong>{sync.link?sync.message:"Local draft"}</strong><small>{sync.error||(sync.link?"Changes automatically sync across devices.":"Link this draft to a project to sync across devices.")}</small></div>
-    <button onClick={onProjects}>{sync.conflict?"Resolve conflict":sync.link?"Sync settings":"Enable sync"}</button>
-  </div>;
-}
 export default function SharedProjectsPanel({sync,title}:{sync:Sync;title:string}) {
   return <div className="prod-shared">
-    <h2>Project synchronization</h2>
-    <p className="prod-muted">Linked projects save automatically and refresh from the server. Your local draft remains available if the network is unavailable.</p>
     <section className="prod-shared-current">
       <strong>{title}</strong>
       <small>{sync.link?sync.message+" · revision "+sync.link.revision:"Local draft · not yet synchronized"}</small>
@@ -43,6 +36,7 @@ export default function SharedProjectsPanel({sync,title}:{sync:Sync;title:string
       </div>
     </section>
     {sync.error&&<div className="prod-sync-error" role="alert">{sync.error}{sync.conflict&&<small>Server is at revision {sync.conflict.revision}. Save as separate project to preserve both versions, or download a backup and open latest.</small>}</div>}
+    <DeviceLibrarySyncIndicator/>
     <div className="prod-issue-heading"><h2>Saved projects</h2><button disabled={sync.busy} onClick={()=>void sync.refresh()}>Refresh</button></div>
     {sync.projects.length===0?<div className="prod-empty">{sync.busy?"Loading…":"No saved projects to display."}</div>:<div className="prod-shared-list">{sync.projects.map(p=><div className="prod-shared-row" key={p.id}><div><strong>{p.name}</strong><small>Revision {p.revision} · {new Date(p.updatedAt).toLocaleString()}{p.id===sync.link?.id?" · Current project":""}</small></div><button disabled={sync.busy} onClick={()=>void sync.open(p.id)}>Open</button></div>)}</div>}
   </div>;

@@ -1,4 +1,3 @@
-import DeviceLibrarySyncIndicator from "./DeviceLibrarySyncIndicator";
 import { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import { getBundledTemplates, fetchTemplates } from "../templateApi";
 import { loadStockroom } from "../stockroomApi";
@@ -288,7 +287,6 @@ export default function QuickAddDevice({
             ))}
           </div>
         </div>
-        {!stockOnly && <div className="px-2 pt-1"><DeviceLibrarySyncIndicator/></div>}
         <div className="px-2 pt-2 pb-1.5">
           <input
             ref={inputRef}

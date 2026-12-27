@@ -1,11 +1,13 @@
+import SyncHeader from "./SyncHeader";
+import WorkspaceDialog from "./WorkspaceDialog";
 import CrewSharePanel from "./CrewSharePanel";
 import {crewGroups,checklistContainers,checklistStorage,containerSummary,setLoggedChecklistProgress} from "../crewChecklist";
 import ProjectDetailsPanel from "./ProjectDetailsPanel";
 import SearchableLinkPicker from "./SearchableLinkPicker";
 import DocumentsPanel from "./DocumentsPanel";
 import PackingPanel from "./PackingPanel";
-import { emptyLogistics, rowAllocations, identityStockMatches, matchingStock, stockUsage, type Stockroom } from "../logisticsData";
-import SharedProjectsPanel, { SharedSyncBanner, useProjectSync } from "./SharedProjectsPanel";
+import { emptyLogistics, rowAllocations, matchingStock, stockUsage, type Stockroom } from "../logisticsData";
+import SharedProjectsPanel, {useProjectSync} from "./SharedProjectsPanel";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSchematicStore, cableNamingOptions } from "../store";
@@ -24,12 +26,10 @@ type InitialTab = Tab | "sources" | "issues" | "projects";
 const TAB_LABELS:Record<Tab,string>={project:"Project",inventory:"Manifest",checklist:"Checklists",packing:"Packing plan",documents:"Documents"};
 const initialProjectSection=(tab:InitialTab):ProjectSection=>tab==="sources"?"sources":tab==="issues"?"issues":tab==="projects"?"sync":"details";
 const isProjectTab=(tab:InitialTab)=>["project","sources","issues","projects"].includes(tab);
-function ProjectSettingsSection({id,title,summary,open,onToggle,children}:{id:ProjectSection;title:string;summary?:string;open:boolean;onToggle:()=>void;children:ReactNode}){
-  return <section className="prod-project-section" id={"prod-project-"+id}>
-    <h2><button type="button" className="prod-project-section-toggle" aria-expanded={open} aria-controls={"prod-project-content-"+id} onClick={onToggle}>
-      <span>{title}{summary&&<small>{summary}</small>}</span><span aria-hidden="true" className="prod-project-chevron">{open?"▾":"▸"}</span>
-    </button></h2>
-    <div hidden={!open} id={"prod-project-content-"+id} className="prod-project-section-content">{open&&children}</div>
+function ProjectSettingsSection({title,summary,open,onToggle,children}:{id:ProjectSection;title:string;summary?:string;open:boolean;onToggle:()=>void;children:ReactNode}){
+  return <section className="prod-project-section">
+    <button type="button" className="prod-project-section-toggle" onClick={onToggle}><span>{title}{summary&&<small>{summary}</small>}</span><span aria-hidden="true" className="prod-project-chevron">›</span></button>
+    {open&&<WorkspaceDialog title={title} onClose={onToggle} wide>{children}</WorkspaceDialog>}
   </section>;
 }
 type Grouping = "category" | "source" | "location" | "container";
@@ -49,10 +49,9 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   const titleBlock = useSchematicStore(s=>s.titleBlock);
   const setProduction = useSchematicStore(s=>s.setProduction);
   const [tab,setTab] = useState<Tab>(()=>isProjectTab(initialTab)?"project":initialTab as Tab);
-  const [expanded,setExpanded]=useState<Set<ProjectSection>>(()=>new Set([initialProjectSection(initialTab)]));
-  const [projectFocus,setProjectFocus]=useState<{section:ProjectSection}|null>(()=>isProjectTab(initialTab)?{section:initialProjectSection(initialTab)}:null);
+  const [expanded,setExpanded]=useState<Set<ProjectSection>>(()=>new Set(initialTab==="project"?[]:isProjectTab(initialTab)?[initialProjectSection(initialTab)]:[]));
   const mainRef=useRef<HTMLElement>(null);
-  const sync=useProjectSync(tab==="project"&&expanded.has("sync"),()=>{setSearch("");setSourceFilter("all");setCategory("all");setSelected(new Set());setManual(null);setTab("checklist");});
+  const sync=useProjectSync(tab==="project"&&expanded.has("sync"),()=>{setSearch("");setSourceFilter("all");setCategory("all");setSelected(new Set());setManual(null);setExpanded(new Set());setTab("checklist");});
   const [stage,setStage] = useState<ProductionStage>("packing");
   const [search,setSearch] = useState("");
   const [sourceFilter,setSourceFilter] = useState("all");
@@ -78,7 +77,9 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   useEffect(()=>{let current=true;loadStockroom().then(r=>{if(current){setStock(r.document);setStockError("");}}).catch(e=>{if(current)setStockError(e.message);});return()=>{current=false;};},[tab]);
   useEffect(()=>{if(tab==="project"||!stock||useSchematicStore.getState().production!==data)return;const next=reconcileStock(data,rows,stock);if(next!==data)setProduction(next);},[tab,stock,data,rows,setProduction]);
   const usage=useMemo(()=>stockUsage(rows,data.logistics??emptyLogistics()),[rows,data]);
-  const [addStockId,setAddStockId]=useState("");
+  const [manifestId,setManifestId]=useState<string|null>(null);
+  const [filtersOpen,setFiltersOpen]=useState(false);
+  const manifestRow=rows.find(r=>r.id===manifestId);
   const sourceLabel = (id:string) => data.sources.find(s=>s.id===id)?.name ?? "Unassigned";
   const update = (row:ProductionRow, patch: Parameters<typeof updateAssignment>[2]) => setProduction(updateAssignment(useSchematicStore.getState().production,row,patch));
   const active = rows.filter(r=>!r.excluded);
@@ -132,6 +133,7 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
   };
   const deleteManual=(r:ProductionRow)=>{
     if(!window.confirm("Remove this manual item?")) return;
+    setManifestId(null);
     const { [r.id]: _removed, ...assignments }=data.assignments;
     setProduction({...data,assignments,manualItems:data.manualItems.filter(m=>"manual:"+m.id!==r.id)});
   };
@@ -144,37 +146,29 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
     const assignments=old && old.type!==sourceType ? Object.fromEntries(Object.entries(data.assignments).map(([k,a])=>[k,a.sourceId===id?{...a,counts:{}}:a])) : data.assignments;
     setProduction({...data,assignments,sources:editingSource?data.sources.map(s=>s.id===id?{id,name,type:sourceType}:s):[...data.sources,{id,name,type:sourceType}]});setSourceName("");setEditingSource(null);
   };
-  const switchTab=(t:Tab)=>{setTab(t);setSelected(new Set());setManual(null);setProjectFocus(null);if(t==="project")setIssueRowFilter(null);};
+  const switchTab=(t:Tab)=>{setTab(t);setSelected(new Set());setManual(null);setManifestId(null);setFiltersOpen(false);setExpanded(new Set());if(t==="project")setIssueRowFilter(null);};
   const openProjectSection=(section:ProjectSection)=>{
     switchTab("project");
-    setExpanded(old=>new Set([...old,section]));
-    setProjectFocus({section});
+    setExpanded(new Set([section]));
   };
-  const toggleSection=(section:ProjectSection)=>setExpanded(old=>{const next=new Set(old);if(next.has(section))next.delete(section);else next.add(section);return next;});
+  const toggleSection=(section:ProjectSection)=>setExpanded(old=>old.has(section)?new Set():new Set([section]));
   useEffect(()=>{if(mainRef.current)mainRef.current.scrollTop=0;},[tab]);
-  useEffect(()=>{
-    if(tab!=="project"||!projectFocus)return;
-    const frame=requestAnimationFrame(()=>document.getElementById("prod-project-"+projectFocus.section)?.scrollIntoView({block:"start"}));
-    return()=>cancelAnimationFrame(frame);
-  },[tab,projectFocus]);
   useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==="Escape"){if(document.querySelector("dialog[open]"))return;e.stopImmediatePropagation();if(issueDraft)setIssueDraft(null);else onClose();}};window.addEventListener("keydown",handler,true);return()=>window.removeEventListener("keydown",handler,true);},[onClose,issueDraft]);
   const sourceSelect=(r:ProductionRow)=><select aria-label={"Source for "+r.name} value={r.sourceId} onChange={e=>setProduction(changeRowSource(data,r,e.target.value))}><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>;
   return createPortal(
     <div className="prod-overlay" role="dialog" aria-modal="true" aria-label="Production workspace" onKeyDown={e=>{if(!(e.ctrlKey||e.metaKey))e.stopPropagation();}}>
       <div className="prod-shell">
         <header className="prod-header">
-          <div><div className="prod-eyebrow">PRODUCTION</div><h1>{title}</h1></div>
+          <div className="prod-header-title"><h1>{title}</h1><SyncHeader/></div>
           <div className="prod-head-actions"><button onClick={()=>{useSchematicStore.getState().saveToLocalStorage();location.assign("/");}}>Projects home</button><button onClick={onClose} aria-label="Close production workspace">Close</button></div>
         </header>
         <nav className="prod-tabs" aria-label="Production workspace">
           {(["project","inventory","checklist","packing","documents"] as const).map(t=><button key={t} onClick={()=>switchTab(t)} aria-pressed={tab===t}>{TAB_LABELS[t]}{t==="project"&&openIssues.length>0&&<span className="prod-issue-badge" aria-label={openIssues.length+" open issues"}>{openIssues.length}</span>}</button>)}
         </nav>
         <main className="prod-main" ref={mainRef}>
-        {tab!=="project"&&<SharedSyncBanner sync={sync} onProjects={()=>openProjectSection("sync")}/>}
         {tab==="project"?<div className="prod-project-settings">
           <ProjectSettingsSection id="details" title="Project details" summary={[titleBlock.venue,titleBlock.date].filter(Boolean).join(" · ")||undefined} open={expanded.has("details")} onToggle={()=>toggleSection("details")}><ProjectDetailsPanel/></ProjectSettingsSection>
           <ProjectSettingsSection id="sources" title="Equipment sources" summary={data.sources.length+" sources"} open={expanded.has("sources")} onToggle={()=>toggleSection("sources")}>
-          <p className="prod-muted">Companies, people and venues providing equipment for this project.</p>
           <form className="prod-source-form" onSubmit={saveSource}><label>Name<input required value={sourceName} onChange={e=>setSourceName(e.target.value)} placeholder="e.g. Uplink"/></label><label>Type<select value={sourceType} onChange={e=>setSourceType(e.target.value as SourceType)}>{SOURCE_TYPES.map(t=><option key={t}>{t}</option>)}</select></label><button className="prod-primary" type="submit">{editingSource?"Save changes":"Add source"}</button>{editingSource&&<button type="button" onClick={()=>{setEditingSource(null);setSourceName("");}}>Cancel</button>}</form>
           <div className="prod-source-list">{data.sources.map(s=><div className="prod-source-row" key={s.id}><div><strong>{s.name}</strong><small>{s.type} · {rows.filter(r=>r.sourceId===s.id).reduce((n,r)=>n+r.quantity,0)} items</small></div><button onClick={()=>{setEditingSource(s.id);setSourceName(s.name);setSourceType(s.type);}}>Edit</button><button onClick={()=>{if(rows.some(r=>r.sourceId===s.id)){window.alert("Reassign the equipment first.");return;}if(window.confirm("Delete "+s.name+"?"))setProduction({...data,sources:data.sources.filter(x=>x.id!==s.id)});}}>Remove</button></div>)}</div>
           </ProjectSettingsSection>
@@ -185,66 +179,73 @@ export default function ProductionDialog({onClose,initialTab = "inventory"}:{onC
             <select aria-label="Filter by phase" value={issuePhase} onChange={e=>setIssuePhase(e.target.value as typeof issuePhase)}><option value="all">All phases</option>{STAGES.map(s=><option value={s} key={s}>{STAGE_LABELS[s]}</option>)}</select>
           </div>
           {issueRowFilter&&<div className="prod-filter-summary"><span>Item: {issueRowFilter.name}</span><button onClick={()=>setIssueRowFilter(null)}>Clear item filter</button></div>}
-          {filteredIssues.length===0?<div className="prod-empty">{data.issues.length===0?"Report missing, damaged or substituted equipment from any checklist item.":issueStatus==="open"?"No open issues match this view.":"No issues match this view."}</div>:<div className="prod-issues-list">{filteredIssues.map(issue=><article key={issue.id} className="prod-issue-card">
+          {filteredIssues.length===0?<div className="prod-empty">{data.issues.length===0?"No reported issues.":issueStatus==="open"?"No open issues match this view.":"No issues match this view."}</div>:<div className="prod-issues-list">{filteredIssues.map(issue=><article key={issue.id} className="prod-issue-card">
             <div className="prod-issue-card-header"><strong>{issue.item}</strong><span className={"prod-issue-status "+(issue.resolvedAt?"prod-issue-resolved":"prod-issue-open")}>{issue.resolvedAt?"Resolved":issue.type}</span></div>
             <small>{[STAGE_LABELS[issue.stage],issue.source,issue.location,"Qty: "+issue.quantity,issue.reportedBy?"Reported by "+issue.reportedBy:""].filter(Boolean).join(" · ")}</small>
             <p>{issue.note}</p>
             {issue.resolvedAt&&<small>Resolved{issue.type?" · "+issue.type:""}</small>}
             <div className="prod-issue-card-actions"><button onClick={()=>editIssue(issue)}>Edit note</button><button className={issue.resolvedAt?"":"prod-primary"} onClick={()=>resolveIssue(issue)}>{issue.resolvedAt?"Reopen":"Resolve"}</button></div>
           </article>)}</div>}
-          <p className="prod-muted prod-footnote">Reporting or resolving an issue does not change checklist quantities. Check items off separately when accounted for. Export CSV to save the issue log.</p>
           </ProjectSettingsSection>
-          <ProjectSettingsSection id="sync" title="Synchronization" summary={sync.link?sync.message:"Local draft"} open={expanded.has("sync")} onToggle={()=>toggleSection("sync")}><SharedProjectsPanel sync={sync} title={title}/></ProjectSettingsSection>
+          <ProjectSettingsSection id="sync" title="Synchronization" open={expanded.has("sync")} onToggle={()=>toggleSection("sync")}><SharedProjectsPanel sync={sync} title={title}/></ProjectSettingsSection>
         </div>:tab==="documents"?<DocumentsPanel rows={rows} data={data} title={title} titleBlock={titleBlock}/>:tab==="packing"?<PackingPanel rows={rows} data={data} onChange={setProduction} onDocuments={()=>switchTab("documents")}/>:<>
-          {tab==="inventory"?<div className="prod-metrics"><div><span>Required items</span><strong>{active.reduce((n,r)=>n+r.quantity,0)}</strong></div><div><span>Unassigned</span><strong>{active.filter(r=>!r.sourceId).reduce((n,r)=>n+r.quantity,0)}</strong></div><div><span>Manual items</span><strong>{data.manualItems.reduce((n,r)=>n+r.quantity,0)}</strong></div></div>:
+          {tab==="inventory"?<div className="prod-compact-metrics"><strong>{active.reduce((n,r)=>n+r.quantity,0)} items</strong><span>{active.filter(r=>!r.sourceId).reduce((n,r)=>n+r.quantity,0)} unassigned</span></div>:
           <div className="prod-progress">
             <nav className="prod-stage-tabs" aria-label="Checklist phase">{STAGES.map(s=>{
               const phase=stages[s];
               return <button key={s} aria-pressed={s===stage} onClick={()=>setStage(s)}><strong>{STAGE_LABELS[s]}</strong><span>{phase.total===0?(s==="teardown"?"Nothing unpacked":"Not required"):phase.done===phase.total?"✓ Complete":phase.done+" / "+phase.total}</span><span className="prod-stage-meter"><span style={{width:(phase.total?phase.done/phase.total*100:0)+"%"}}/></span></button>;
             })}</nav>
             <div className="prod-progress-text"><strong>{summary.done} / {summary.total} completed</strong><span className={summary.total>0&&summary.remaining===0?"prod-complete-text":""}>{summary.remaining} remaining</span></div>
-            <progress aria-label={STAGE_LABELS[stage]+" overall progress"} max={summary.total||1} value={summary.done}/>
-            {stage==="teardown"&&<p className="prod-muted prod-stage-hint">Only items marked unpacked in Setup / unpacking need teardown. Unused packed items still need to be returned.</p>}
           </div>}
           {tab==="checklist"&&<CrewSharePanel projectId={sync.link?.id} project={title} stage={stage} data={data} onSync={()=>openProjectSection("sync")}/>}
           <div className="prod-toolbar">
             <input aria-label="Search items" type="search" placeholder="Search equipment, cables, rooms…" value={search} onChange={e=>setSearch(e.target.value)}/>
-            <select aria-label="Filter by source" value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)}><option value="all">All sources</option><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
-            <select aria-label="Filter by category" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select>
-            <select aria-label="Group by" value={group} onChange={e=>setGroup(e.target.value as Grouping)}><option value="category">Group by category</option><option value="source">Group by source</option><option value="location">Group by room</option>{tab==="checklist"&&<option value="container">Group by box / case</option>}</select>
+            <button onClick={()=>setFiltersOpen(true)}>Filters{sourceFilter!=="all"||category!=="all"?" •":""}</button>
+            {filtersOpen&&<WorkspaceDialog title="Filters" onClose={()=>setFiltersOpen(false)}><div className="workspace-form">
+            <label>Source<select aria-label="Filter by source" value={sourceFilter} onChange={e=>setSourceFilter(e.target.value)}><option value="all">All sources</option><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+            <label>Category<select aria-label="Filter by category" value={category} onChange={e=>setCategory(e.target.value)}><option value="all">All categories</option>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label>
+            <label>Group by<select aria-label="Group by" value={group} onChange={e=>setGroup(e.target.value as Grouping)}><option value="category">Group by category</option><option value="source">Group by source</option><option value="location">Group by room</option>{tab==="checklist"&&<option value="container">Group by box / case</option>}</select></label>
+<div className="workspace-actions"><button onClick={()=>{clearFilters();setFiltersOpen(false);}}>Clear filters</button><button className="prod-primary" onClick={()=>setFiltersOpen(false)}>Done</button></div></div></WorkspaceDialog>}
             {tab==="inventory"?<button className="prod-primary" onClick={()=>setManual(blankManual())}>+ Add item</button>:<div className="prod-check-view" role="group" aria-label="Checklist view"><button aria-pressed={!hideDone} onClick={()=>setHideDone(false)}>All items</button><button aria-pressed={hideDone} onClick={()=>setHideDone(true)}>Remaining</button></div>}
           </div>
           {hasFilters&&<div className="prod-filter-summary"><span>{tab==="checklist"?filteredSummary.remaining+" remaining of "+filteredSummary.total+" matching items":filtered.reduce((n,r)=>n+r.quantity,0)+" matching items"}</span><button onClick={clearFilters}>Clear filters</button></div>}
-          {tab==="inventory"&&stockError&&<p className="prod-muted">Stockroom unavailable; existing links and boxes are retained.</p>}
-          {tab==="inventory"&&stock&&stock.items.length>0&&<div className="prod-bulk"><label>Add standalone from Stockroom <select value={addStockId} onChange={e=>setAddStockId(e.target.value)}><option value="">Choose item…</option>{stock.items.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(i=><option value={i.id} key={i.id}>{i.name} {i.length} · {i.quantity} owned · {i.owner}</option>)}</select></label><button disabled={!addStockId} onClick={()=>{const i=stock.items.find(x=>x.id===addStockId);if(i){setManual({...blankManual(),name:i.name,category:i.category,length:i.length,notes:i.notes,stockroomItemId:i.id});setAddStockId("");}}}>Add</button></div>}
+          {tab==="inventory"&&stockError&&<p className="prod-muted">Stockroom unavailable.</p>}
           {tab==="inventory"&&<div className="prod-bulk"><label className="prod-check-label"><input type="checkbox" checked={displayRows.length>0 && displayRows.every(r=>selected.has(r.id))} onChange={e=>setSelected(e.target.checked?new Set(displayRows.map(r=>r.id)):new Set())}/> Select visible</label>{selectedRows.length>0&&<><span>{selectedRows.length} selected</span><select aria-label="Bulk source" value={bulkSource} onChange={e=>setBulkSource(e.target.value)}><option value="">Unassigned</option>{data.sources.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><button onClick={()=>{let next=data;for(const r of selectedRows)next=changeRowSource(next,r,bulkSource);setProduction(next);setSelected(new Set());}}>Assign source</button></>}</div>}
-          {manual&&<form onSubmit={saveManual} className="prod-manual"><h2>{manual.id?"Edit manual item":"Add standalone item"}</h2><div className="prod-form-grid"><label>Item<input required value={manual.name} onChange={e=>setManual({...manual,name:e.target.value})}/></label><label>Category<select value={manual.category} onChange={e=>setManual({...manual,category:e.target.value as ProductionCategory,stockroomItemId:undefined})}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label><label>Quantity<input required type="number" min="1" max="100000" step="1" value={manual.quantity} onChange={e=>setManual({...manual,quantity:Number(e.target.value)})}/></label><label>Length (optional)<input value={manual.length} placeholder="10 m" onChange={e=>setManual({...manual,length:e.target.value,stockroomItemId:undefined})}/></label><label>Location<input value={manual.location} onChange={e=>setManual({...manual,location:e.target.value})}/></label><label>Notes<input value={manual.notes} onChange={e=>setManual({...manual,notes:e.target.value})}/></label></div><div className="prod-head-actions"><button className="prod-primary" type="submit">Save item</button><button type="button" onClick={()=>setManual(null)}>Cancel</button></div></form>}
+          {manual&&<WorkspaceDialog title={manual.id?"Edit item":"Add item"} onClose={()=>setManual(null)} wide><form onSubmit={saveManual} className="workspace-form">{!manual.id&&stock&&stock.items.length>0&&<SearchableLinkPicker label="From Stockroom (optional)" placeholder="Choose item…" value={manual.stockroomItemId??""} options={stock.items.map(i=>({id:i.id,label:[i.name,i.length].filter(Boolean).join(" "),detail:i.quantity+" owned · "+i.owner,keywords:i.location}))} clearLabel="Enter manually" onChange={id=>{const i=stock.items.find(x=>x.id===id);setManual(i?{...blankManual(),name:i.name,category:i.category,length:i.length,notes:i.notes,stockroomItemId:i.id}:blankManual());}}/>}<div className="prod-form-grid"><label>Item<input required value={manual.name} onChange={e=>setManual({...manual,name:e.target.value})}/></label><label>Category<select value={manual.category} onChange={e=>setManual({...manual,category:e.target.value as ProductionCategory,stockroomItemId:undefined})}>{CATEGORIES.map(c=><option key={c}>{c}</option>)}</select></label><label>Quantity<input required type="number" min="1" max="100000" step="1" value={manual.quantity} onChange={e=>setManual({...manual,quantity:Number(e.target.value)})}/></label><label>Length (optional)<input value={manual.length} placeholder="10 m" onChange={e=>setManual({...manual,length:e.target.value,stockroomItemId:undefined})}/></label><label>Location<input value={manual.location} onChange={e=>setManual({...manual,location:e.target.value})}/></label><label>Notes<input value={manual.notes} onChange={e=>setManual({...manual,notes:e.target.value})}/></label></div><div className="prod-head-actions"><button className="prod-primary" type="submit">Save item</button><button type="button" onClick={()=>setManual(null)}>Cancel</button></div></form></WorkspaceDialog>}
           {groupEntries.length===0&&<div className="prod-empty">
-            {rows.length===0?"Add equipment to the schematic or add a standalone item.":tab==="checklist"&&stageRows.length===0?(stage==="teardown"?"Nothing to tear down yet. Mark items as unpacked in Setup / unpacking.":"No items required for this phase."):displayRows.length===0?"No matching items.":hideDone&&tab==="checklist"?<><strong>{hasFilters?"No remaining matching items.":"All items completed."}</strong><button onClick={()=>setHideDone(false)}>Show completed</button></>:"No matching items."}
+            {rows.length===0?"Add equipment to the schematic or add a standalone item.":tab==="checklist"&&stageRows.length===0?(stage==="teardown"?"Nothing unpacked.":"No required items."):displayRows.length===0?"No matching items.":hideDone&&tab==="checklist"?<><strong>{hasFilters?"No remaining matching items.":"All items completed."}</strong><button onClick={()=>setHideDone(false)}>Show completed</button></>:"No matching items."}
           </div>}
           {groupEntries.map(({key,label,rows:rs,summary:groupSummary,checklist})=><section className="prod-group" key={key}><h2>{label}<span>{tab==="checklist"?groupSummary.done+" / "+groupSummary.total+" completed":rs.reduce((n,r)=>n+r.quantity,0)+" items"}</span></h2>
           {tab==="inventory"&&<div className="prod-column-labels"><span>Item / connection</span><span>Qty</span><span>Length</span><span>Provided by</span><span>Actions</span></div>}
-          {tab==="inventory"?rs.map(r=><div key={r.id} className={"prod-row"+(r.excluded?" prod-excluded":"")}><div className="prod-item"><input aria-label={"Select "+r.name} type="checkbox" checked={selected.has(r.id)} onChange={e=>setSelected(old=>{const next=new Set(old);if(e.target.checked)next.add(r.id);else next.delete(r.id);return next;})}/><div><strong>{r.name}</strong><small>{[r.detail,r.location,r.notes].filter(Boolean).join(" · ")}</small>{r.excluded&&<small>Excluded from checklists</small>}{!r.excluded&&(()=>{const log=data.logistics??emptyLogistics(),parts=rowAllocations(r,log),p=parts[0],linked=stock?.items.find(i=>i.id===p?.stockId),matches=stock?identityStockMatches(r,stock):[],suggestions=stock?matchingStock(r,stock):[];return <div className="prod-stock-controls">{linked?<small>Stockroom: {linked.name} · {linked.quantity} owned · {Math.max(0,linked.quantity-(usage.get(linked.id)??0))} unallocated{(usage.get(linked.id)??0)>linked.quantity?" · Short by "+((usage.get(linked.id)??0)-linked.quantity):""}</small>:p?.stockId?<small>Linked Stockroom item {stock?"not found":"(offline)"}</small>:matches.length>0?<small>{matches.length>1?"Multiple Stockroom matches — choose below":"Stockroom match — check availability or source"}</small>:suggestions.length>0?<small>Possible name match — not linked</small>:null}{parts.length>1||(p&&p.quantity<r.quantity)?<button onClick={()=>switchTab("packing")}>{parts.length>1?"Split between "+parts.length+" allocations":"Partially allocated ("+p.quantity+"/"+r.quantity+")"}</button>:<>{p?.storage&&<small>Collect from: {p.storage}</small>}<label>Pack into <select aria-label={"Pack "+r.name+" into"} value={p?.containerId??""} onChange={e=>setProduction(setRowBox(data,r,e.target.value))}><option value="">No box assigned</option>{log.containers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{stock&&(linked||stock.items.some(i=>i.category===r.category)||p?.stockId)&&<div className="prod-stock-link"><SearchableLinkPicker label="Stockroom item" placeholder="Link Stockroom item…" value={p?.stockId??""} selectedLabel={p?.stockId&&!linked?"Previously linked (missing)":undefined} options={stock.items.filter(i=>i.category===r.category||i.id===p?.stockId).sort((a,b)=>Number(suggestions.some(i=>i.id===b.id))-Number(suggestions.some(i=>i.id===a.id))||a.name.localeCompare(b.name)).map(i=>({id:i.id,label:[i.name,i.length].filter(Boolean).join(" "),detail:Math.max(0,i.quantity-(usage.get(i.id)??0))+" free · "+i.owner,keywords:[i.location,i.template?.label,i.cableKind].filter(Boolean).join(" ")}))} onChange={id=>{const i=stock.items.find(x=>x.id===id);if(i&&(!Object.values(r.counts).some(Boolean)||sourceLabel(r.sourceId).toLowerCase()===i.owner.toLowerCase()||confirm("Changing owner resets this item’s checklist progress. Continue?")))setProduction(linkStock(data,r,i,stock));}}/>{linked&&<button onClick={()=>{if(!Object.values(r.counts).some(Boolean)||confirm("Unlinking stock resets checklist progress and clears the source. Continue?"))setProduction(changeRowSource(data,r,""));}}>Unlink stock</button>}</div>}</>}</div>;})()}</div></div><div className="prod-qty">{r.quantity}</div><div className="prod-length">{(r.cable||r.length)&&<span className="prod-mobile-field-label">{r.cable?"Cable length":"Length"}</span>}{r.cable?<input autoComplete="off" autoCorrect="off" spellCheck={false} key={r.length} aria-label={"Cable length for "+r.name+" "+r.cable.cableId} defaultValue={r.length} placeholder={r.estimatedLength?"Est. "+r.estimatedLength:"e.g. 3 m"} onBlur={e=>editLength(r,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/>:r.length||<span className="prod-no-length">—</span>}</div><div className="prod-source"><span className="prod-mobile-field-label">Provided by</span>{sourceSelect(r)}</div><div className="prod-row-actions">{r.manual&&<><button onClick={()=>setManual({...data.manualItems.find(m=>"manual:"+m.id===r.id)!})}>Edit</button><button onClick={()=>deleteManual(r)}>Remove</button></>}<button onClick={()=>update(r,{excluded:!r.excluded})}>{r.excluded?"Include":"Exclude"}</button></div></div>):checklist.map(items=>{
+          {tab==="inventory"?rs.map(r=><div key={r.id} className={"prod-row"+(r.excluded?" prod-excluded":"")}><div className="prod-item"><input aria-label={"Select "+r.name} type="checkbox" checked={selected.has(r.id)} onChange={e=>setSelected(old=>{const next=new Set(old);if(e.target.checked)next.add(r.id);else next.delete(r.id);return next;})}/><div><strong>{r.name}</strong><small>{[r.location||"Unassigned room",r.cable?.cableId].filter(Boolean).join(" · ")}</small>{r.excluded&&<small>Excluded from checklists</small>}{!r.excluded&&<small>Box: {containerSummary(checklistContainers([r],data))}{(()=>{
+  const p=rowAllocations(r,data.logistics??emptyLogistics())[0],linked=stock?.items.find(i=>i.id===p?.stockId);
+  return linked?" · Stock: "+linked.name+( (usage.get(linked.id)??0)>linked.quantity?" · Short "+((usage.get(linked.id)??0)-linked.quantity):""):p?.stockId?" · Stock link unavailable":"";
+})()}</small>}</div></div><div className="prod-qty">{r.quantity}</div><div className="prod-length">{r.length||(r.estimatedLength?"Est. "+r.estimatedLength:"—")}</div><div className="prod-source"><span className="prod-mobile-field-label">Source</span>{sourceLabel(r.sourceId)}</div><div className="prod-row-actions"><button onClick={()=>setManifestId(r.id)}>Details</button></div></div>):checklist.map(items=>{
             const r=items[0], {total:n,done:current}=summarizeChecklist(items,stage);
             const itemIds=new Set(items.map(x=>x.id));
             const flagged=openIssues.filter(issue=>issue.stage===stage&&issue.rowIds.some(id=>itemIds.has(id))).length;
             return <div key={r.id} className={"prod-check-row"+(current===n?" prod-done":"")}><button className="prod-check-toggle" aria-label={(current===n?"Uncheck ":"Complete ")+r.name} aria-pressed={current===n} onClick={()=>setCount(items,current===n?0:n)}>{current===n?"✓":""}</button><div className="prod-check-info"><strong>{r.name}{r.length?" · "+r.length:r.estimatedLength?" · Est. "+r.estimatedLength:""}</strong><small className="prod-check-box"><strong>Planned box:</strong> {containerSummary(checklistContainers(items,data))}</small><small><strong>Room:</strong> {r.location||"Unassigned area"}</small>{(stage==="packing"||stage==="return")&&<small>Source: {sourceLabel(r.sourceId)}</small>}{stage==="packing"&&checklistStorage(items,data)&&<small>Collect from: {checklistStorage(items,data)}</small>}{[...new Set(items.map(x=>x.notes).filter(Boolean))].map(note=><small className="prod-item-note" key={note}>{note}</small>)}{(()=>{const last=(data.crewActivity??[]).findLast(e=>e.stage===stage&&e.rowIds.some(id=>itemIds.has(id)));return last?<small>Last update: {last.actor==="admin"?"Organizer":last.name+" (crew)"} · {new Date(last.at).toLocaleString()}</small>:null;})()}<div className="prod-item-issue-actions"><button aria-label={"Report issue for "+r.name} onClick={()=>reportIssue(items)}>Report issue</button>{flagged>0&&<button className="prod-flagged" onClick={()=>{setIssueStatus("open");setIssuePhase(stage);openProjectSection("issues");setIssueRowFilter({ids:[...itemIds],name:r.name});}}>{flagged} open {flagged===1?"issue":"issues"}</button>}</div></div><div className="prod-stepper"><button aria-label={"Decrease "+r.name} disabled={current===0} onClick={()=>setCount(items,current-1)}>−</button><span>{current}/{n}</span><button aria-label={"Increase "+r.name} disabled={current===n} onClick={()=>setCount(items,current+1)}>+</button></div></div>;
           })}
           </section>)}
-          <p className="prod-muted prod-footnote">Changes are saved to this project and synchronize when linked. Exclude logical signal paths that don't require a separate physical cable.</p>
         </>}
         </main>
       </div>
-      {issueDraft&&<div className="prod-issue-backdrop">
-        <form className="prod-issue-modal" role="dialog" aria-modal="true" aria-label="Equipment issue" onSubmit={saveIssue}>
-          <header><h2>{data.issues.some(i=>i.id===issueDraft.issue.id)?"Edit equipment issue":"Report equipment issue"}</h2><button type="button" aria-label="Close issue form" onClick={()=>setIssueDraft(null)}>Close</button></header>
+      {manifestRow&&(()=>{const r=manifestRow;return <WorkspaceDialog title={r.name} onClose={()=>setManifestId(null)} wide>
+        <div className="workspace-form"><div className="prod-item-detail-grid"><div><small>Quantity</small><strong>{r.quantity}</strong></div><div><small>Room</small><strong>{r.location||"Unassigned"}</strong></div><div><small>Category</small><strong>{r.category}</strong></div></div>
+          {r.detail&&<small>{r.detail}</small>}{r.notes&&<p className="prod-item-note">{r.notes}</p>}
+          <label>Source{sourceSelect(r)}</label>
+          {r.cable?<label>Cable length<input autoComplete="off" autoCorrect="off" spellCheck={false} key={r.length} aria-label={"Cable length for "+r.name} defaultValue={r.length} placeholder={r.estimatedLength?"Est. "+r.estimatedLength:"e.g. 3 m"} onBlur={e=>editLength(r,e.target.value)} onKeyDown={e=>{if(e.key==="Enter")e.currentTarget.blur();}}/></label>:r.length&&<div>Length: {r.length}</div>}
+{!r.excluded&&(()=>{const log=data.logistics??emptyLogistics(),parts=rowAllocations(r,log),p=parts[0],linked=stock?.items.find(i=>i.id===p?.stockId),suggestions=stock?matchingStock(r,stock):[];return <div className="prod-stock-controls">{linked?<small>Stockroom: {linked.name} · {linked.quantity} owned · {Math.max(0,linked.quantity-(usage.get(linked.id)??0))} unallocated{(usage.get(linked.id)??0)>linked.quantity?" · Short by "+((usage.get(linked.id)??0)-linked.quantity):""}</small>:p?.stockId?<small>Linked Stockroom item {stock?"not found":"(offline)"}</small>:null}{parts.length>1||(p&&p.quantity<r.quantity)?<button onClick={()=>switchTab("packing")}>{parts.length>1?"Split between "+parts.length+" allocations":"Partially allocated ("+p.quantity+"/"+r.quantity+")"}</button>:<>{p?.storage&&<small>Collect from: {p.storage}</small>}<label>Pack into <select aria-label={"Pack "+r.name+" into"} value={p?.containerId??""} onChange={e=>setProduction(setRowBox(data,r,e.target.value))}><option value="">No box assigned</option>{log.containers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>{stock&&(linked||stock.items.some(i=>i.category===r.category)||p?.stockId)&&<div className="prod-stock-link"><SearchableLinkPicker label="Stockroom item" placeholder="Link Stockroom item…" value={p?.stockId??""} selectedLabel={p?.stockId&&!linked?"Previously linked (missing)":undefined} options={stock.items.filter(i=>i.category===r.category||i.id===p?.stockId).sort((a,b)=>Number(suggestions.some(i=>i.id===b.id))-Number(suggestions.some(i=>i.id===a.id))||a.name.localeCompare(b.name)).map(i=>({id:i.id,label:[i.name,i.length].filter(Boolean).join(" "),detail:Math.max(0,i.quantity-(usage.get(i.id)??0))+" free · "+i.owner,keywords:[i.location,i.template?.label,i.cableKind].filter(Boolean).join(" ")}))} onChange={id=>{const i=stock.items.find(x=>x.id===id);if(i&&(!Object.values(r.counts).some(Boolean)||sourceLabel(r.sourceId).toLowerCase()===i.owner.toLowerCase()||confirm("Changing owner resets this item’s checklist progress. Continue?")))setProduction(linkStock(data,r,i,stock));}}/>{linked&&<button onClick={()=>{if(!Object.values(r.counts).some(Boolean)||confirm("Unlinking stock resets checklist progress and clears the source. Continue?"))setProduction(changeRowSource(data,r,""));}}>Unlink stock</button>}</div>}</>}</div>;})()}
+          <div className="workspace-actions">{r.manual&&<><button onClick={()=>{setManifestId(null);setManual({...data.manualItems.find(m=>"manual:"+m.id===r.id)!});}}>Edit item</button><button className="workspace-danger" onClick={()=>{deleteManual(r);}}>Remove item</button></>}<button onClick={()=>update(r,{excluded:!r.excluded})}>{r.excluded?"Include in checklist":"Exclude from checklist"}</button></div>
+        </div>
+      </WorkspaceDialog>;})()}
+      {issueDraft&&<WorkspaceDialog title={data.issues.some(i=>i.id===issueDraft.issue.id)?"Edit issue":"Report issue"} onClose={()=>setIssueDraft(null)}><form className="workspace-form" onSubmit={saveIssue}>
           <strong>{issueDraft.issue.item}</strong><small>{STAGE_LABELS[issueDraft.issue.stage]} · {issueDraft.issue.source}</small>
           <div className="prod-issue-fields"><label>Issue type<select value={issueDraft.issue.type} onChange={e=>setIssueDraft({...issueDraft,issue:{...issueDraft.issue,type:e.target.value as ProductionIssueType}})}>{ISSUE_TYPES.map(t=><option key={t}>{t}</option>)}</select></label>
           <label>Affected quantity<input type="number" min="1" max={issueDraft.max} step="1" required value={issueDraft.issue.quantity||""} onChange={e=>setIssueDraft({...issueDraft,issue:{...issueDraft.issue,quantity:Number(e.target.value)}})}/></label></div>
           <label>Notes<textarea required rows={3} value={issueDraft.issue.note} placeholder="What happened? What needs follow-up?" onChange={e=>setIssueDraft({...issueDraft,issue:{...issueDraft.issue,note:e.target.value}})}/></label>
-          <p className="prod-muted">Checklist progress stays unchanged.</p>
           <button type="submit" className="prod-primary" disabled={!issueDraft.issue.note.trim()||issueDraft.issue.quantity<1||issueDraft.issue.quantity>issueDraft.max}>Save issue</button>
         </form>
-      </div>}
+      </WorkspaceDialog>}
     </div>,document.body);
 }

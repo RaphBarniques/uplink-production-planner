@@ -94,3 +94,16 @@ it("merges an independent crew report with organizer checklist progress",async()
   expect(merged?.production?.assignments["manual:x"].counts?.packing).toBe(1);
   expect(merged?.production?.crewActivity?.[0].actor).toBe("admin");
 });
+
+it("deleting the open saved project detaches the browser draft and clears it",async()=>{
+  vi.stubGlobal("fetch",async(_url:string,options:RequestInit)=>{expect(options.method).toBe("DELETE");expect(JSON.parse(String(options.body)).revision).toBe(1);return Response.json({deleted:true});});
+  await sync.removeSyncProject(remote);
+  expect(s.getState().sharedProject).toBeNull();
+  expect(s.getState().schematicName).toBe("Untitled Schematic");
+});
+it("stale deletion leaves the open project untouched",async()=>{
+  vi.stubGlobal("fetch",async()=>Response.json({error:"Project changed",current:{...remote,revision:2}},{status:409}));
+  await expect(sync.removeSyncProject(remote)).rejects.toThrow("Project changed");
+  expect(s.getState().sharedProject?.id).toBe(remote.id);
+  expect(s.getState().schematicName).toBe("Event");
+});

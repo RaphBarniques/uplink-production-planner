@@ -1,0 +1,23 @@
+.workspace-dialog{box-sizing:border-box;width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);margin:auto;padding:0;overflow:auto;overscroll-behavior:contain;border:1px solid var(--color-border,#cbd5e1);border-radius:12px;background:var(--color-bg,#fff);color:var(--color-text,#182235);box-shadow:0 16px 65px #0005}
+.workspace-dialog-wide{width:min(820px,calc(100vw - 24px))}
+.workspace-dialog::backdrop{background:#0008}
+.workspace-dialog-inner{padding:16px;display:grid;gap:12px}
+.workspace-dialog-heading{display:flex;gap:12px;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--color-bg,#fff);z-index:2;padding:3px 0}
+.workspace-dialog-heading h2{font-size:19px!important;font-weight:700;margin:0!important;overflow-wrap:anywhere}
+.workspace-dialog .workspace-form{display:grid;gap:12px;background:none;border:0;padding:0;margin:0}
+.workspace-dialog .workspace-form label{display:flex;flex-direction:column;gap:5px;min-width:0}
+.workspace-dialog .workspace-form input,.workspace-dialog .workspace-form select,.workspace-dialog .workspace-form textarea{width:100%;min-width:0}
+.workspace-dialog .workspace-form input[type=checkbox]{width:18px;min-height:18px}
+.workspace-dialog .workspace-form .log-check-label{display:flex;flex-direction:row;align-items:center}
+.workspace-dialog .workspace-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.workspace-dialog button{min-height:40px}
+.workspace-dialog .workspace-danger{color:#b42318;border-color:#b42318}
+.workspace-dialog .workspace-danger-confirm{color:white;background:#b42318;border-color:#b42318}
+.workspace-dialog .workspace-error{color:#b42318}
+@media(max-width:600px){.workspace-dialog-inner{padding:12px;gap:10px}.workspace-dialog button{min-height:44px}.workspace-dialog .workspace-form input,.workspace-dialog .workspace-form select,.workspace-dialog .workspace-form textarea{font-size:16px}}
+.prod-overlay .workspace-dialog button,.prod-overlay .workspace-dialog input:not([type=checkbox]),.prod-overlay .workspace-dialog select,.prod-overlay .workspace-dialog textarea{border:1px solid var(--color-border);background:var(--color-bg);color:var(--color-text);border-radius:6px;min-height:36px;padding:8px 10px;font-size:14px;min-width:0}
+.prod-overlay .workspace-dialog button{font-weight:550;cursor:pointer}
+.prod-overlay .workspace-dialog .prod-primary,.prod-overlay .workspace-dialog .log-primary{background:#2563eb;border-color:#2563eb;color:#fff}
+.prod-overlay .workspace-dialog button:disabled{opacity:.5;cursor:default}
+.prod-overlay .workspace-dialog .workspace-danger{color:#b42318;border-color:#b42318}
+@media(max-width:600px){.prod-overlay .workspace-dialog button{min-height:44px}.prod-overlay .workspace-dialog input:not([type=checkbox]),.prod-overlay .workspace-dialog select,.prod-overlay .workspace-dialog textarea{font-size:16px}}

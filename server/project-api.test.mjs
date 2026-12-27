@@ -177,3 +177,23 @@ test("recoverable scoped links, atomic batch creation, organizer updates and cre
     assert.equal((await db.prepare("SELECT token FROM crew_links WHERE id=?").bind(both.id).first()).token,null);
   }finally{db.close();}
 });
+
+test("delete checks ownership and revision, removes crew links, and cannot resurrect a deleted project",async()=>{
+  const db=openProjectDb(":memory:");
+  try{
+    const p=await (await request(db,"POST","","owner-a",{document:doc})).json(),path="/"+p.id;
+    const link=await (await request(db,"POST",path+"/crew-links","owner-a",{stage:"packing",days:7})).json();
+    assert.equal((await request(db,"DELETE",path,null,{revision:1})).status,401);
+    assert.equal((await request(db,"DELETE",path,"owner-b",{revision:1})).status,404);
+    assert.equal((await request(db,"DELETE",path,"owner-a",{revision:1},{origin:"https://other.test"})).status,403);
+    assert.equal((await request(db,"PUT",path,"owner-a",{document:doc,revision:1})).status,200);
+    assert.equal((await request(db,"DELETE",path,"owner-a",{revision:1})).status,409);
+    assert.equal((await request(db,"DELETE",path,"owner-a",{revision:2})).status,200);
+    assert.equal((await request(db,"GET",path)).status,404);
+    assert.equal((await request(db,"PUT",path,"owner-a",{document:doc,revision:2})).status,404);
+    assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM crew_links WHERE project_id=?").bind(p.id).first()).n,0);
+    assert.equal((await crewApi(new Request("https://planner.test/api/uplink/crew",{headers:{Authorization:"Bearer "+link.token}}),db)).status,404);
+    const template=await (await request(db,"POST","","owner-a",{document:doc,kind:"template"})).json();
+    assert.equal((await request(db,"DELETE","/"+template.id,"owner-a",{revision:1})).status,200);
+  }finally{db.close();}
+});

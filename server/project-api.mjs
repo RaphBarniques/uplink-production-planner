@@ -42,7 +42,7 @@ export async function projectApi(request,db,owner,crewLinksApi) {
   if(!match)return fail("Not found.",404);
   const id=match[1];
   const method=request.method;
-  if(method==="POST"||method==="PUT"){
+  if(method==="POST"||method==="PUT"||method==="DELETE"){
     const origin=request.headers.get("origin");
     if(request.headers.get("sec-fetch-site")==="cross-site" || (origin&&origin!==url.origin))return fail("Cross-origin writes are not allowed.",403);
   }
@@ -69,6 +69,14 @@ export async function projectApi(request,db,owner,crewLinksApi) {
       const projectId=crypto.randomUUID(),updatedAt=new Date().toISOString(),name=doc.name.trim();
       await db.prepare("INSERT INTO shared_projects (id,owner_id,name,revision,document,updated_at,kind) VALUES (?,?,?,1,?,?,?)").bind(projectId,owner,name,JSON.stringify(doc),updatedAt,kind).run();
       return reply({id:projectId,name,revision:1,updatedAt,kind},201);
+    }
+    if(method==="DELETE"&&id){
+      const body=await readJson(request),revision=body?.revision;
+      if(!Number.isInteger(revision)||revision<1)return fail("A valid base revision is required.",400);
+      const result=await db.prepare("DELETE FROM shared_projects WHERE owner_id=? AND id=? AND revision=?").bind(owner,id,revision).run();
+      if(result.meta.changes===1)return reply({deleted:true});
+      const current=await db.prepare("SELECT "+META+" FROM shared_projects WHERE owner_id=? AND id=?").bind(owner,id).first();
+      return current?reply({error:"Project changed. Refresh and confirm deletion again.",current},409):fail("Project not found.",404);
     }
     if(method==="PUT"&&id){
       const {doc,revision}=await readDocument(request);

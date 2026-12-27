@@ -213,3 +213,24 @@
 .prod-crew-result{padding-top:8px;border-top:1px solid var(--color-border)}
 .prod-crew-result a{align-self:center;color:var(--color-text);text-decoration:underline}
 @media(max-width:480px){.prod-crew-dialog-inner{padding:12px}.prod-crew-panel{justify-content:flex-start}.prod-crew-phase-grid{grid-template-columns:1fr}}
+.prod-header{padding:13px 20px}
+.prod-header-title{min-width:0}
+.prod-header-title .sync-header-state{margin-top:2px}
+.prod-main{padding-top:14px}
+.prod-compact-metrics{display:flex;gap:12px;align-items:center;margin:0 0 12px;color:var(--color-text-muted);font-size:13px}
+.prod-compact-metrics strong{color:var(--color-text-heading);font-size:15px}
+.prod-progress{padding:8px;margin-bottom:8px;border:0}
+.prod-progress-text{margin:9px 0 0;font-size:13px}
+.prod-stage-tabs button{min-height:58px;padding:7px}
+.prod-check-box strong{color:inherit}
+.prod-check-row{padding:10px 12px}
+.prod-item-detail-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.prod-item-detail-grid>div{display:grid;gap:4px;overflow-wrap:anywhere}
+.prod-item-detail-grid small{color:var(--color-text-muted)}
+.prod-crew-panel{margin:7px 0}
+.prod-project-settings{gap:8px}
+.prod-shell .prod-project-section-toggle{border-radius:7px}
+.prod-project-section-toggle{cursor:pointer}
+.prod-stock-controls{gap:7px}
+.prod-stock-controls>label{display:flex;flex-direction:column;align-items:stretch}
+@media(max-width:767px){.prod-header{padding:10px 12px}.prod-stage-tabs button{min-height:52px}.prod-check-row{padding:9px}.prod-toolbar{display:flex;gap:6px}.prod-toolbar input[type=search]{flex:1 0 60%;min-width:100px}.prod-check-view{flex:1}.prod-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px}.prod-row-actions{grid-column:2;justify-content:flex-end}.prod-source{grid-column:1}.prod-length{grid-column:2;text-align:right}.prod-length:before{content:"Length: ";color:var(--color-text-muted)}.prod-source .prod-mobile-field-label{display:inline}.prod-source .prod-mobile-field-label:after{content:": "}}

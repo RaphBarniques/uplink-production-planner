@@ -30,3 +30,5 @@ export const readSharedProjectIfChanged=(id:string,revision:number)=>request<Sha
 export const updateSharedProject=(link:SharedProjectLink,document:SchematicFile)=>request<SharedProjectMeta>("/"+encodeURIComponent(link.id),{method:"PUT",body:JSON.stringify({revision:link.revision,document})});
 
 export const backupIndexPage=(after="")=>request<{projects:SharedProjectMeta[];next:string|null}>("/backup-index?after="+encodeURIComponent(after));
+
+export const deleteSharedProject=(id:string,revision:number)=>request<{deleted:boolean}>("/"+encodeURIComponent(id),{method:"DELETE",body:JSON.stringify({revision})});
