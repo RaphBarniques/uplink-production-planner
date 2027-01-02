@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Uplink · TM95 printer test</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#e8edf7;background:#101827;--panel:#1b2739;--line:#35445a;--muted:#aebad0;--accent:#55cce7}
+*{box-sizing:border-box}body{margin:0}main{max-width:660px;margin:auto;padding:24px 16px}h1{font-size:24px;margin:0}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px}a{color:var(--accent)}header a{white-space:nowrap}section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px;margin-bottom:14px}h2{font-size:16px;margin:0 0 14px}label{display:block;font-size:14px;color:var(--muted);margin:12px 0 4px}input,button{font:inherit;border-radius:7px;border:1px solid var(--line);padding:11px 12px;min-height:44px}input{width:100%;color:inherit;background:#101827}button{font-weight:650;color:#0d1b2a;background:var(--accent);border:0;white-space:nowrap}button:disabled{opacity:.4}button.secondary{color:inherit;background:#34445d}.buttons{display:flex;gap:8px;flex-wrap:wrap}p{line-height:1.5;margin:8px 0;color:var(--muted)}canvas{display:block;width:100%;height:auto;image-rendering:pixelated;background:#fff;margin:10px 0 0;border-radius:2px;max-width:540px}output{display:block;font-size:14px;line-height:1.4;min-height:24px;margin:10px 0 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--muted);font-size:12px;max-height:180px;overflow:auto}
+</style></head><body><main>
+<header><h1>TM95 printer test</h1><a href="/">Projects</a></header>
+<section><h2>Printer</h2><div class="buttons"><button id="connect">Connect printer</button><button class="secondary" id="disconnect" disabled>Disconnect</button></div><output id="status" aria-live="polite">Not connected</output><p id="browserHint" hidden>Open this page in Bluefy on iPhone, or a Bluetooth-capable browser on a computer.</p></section>
+<section><h2>Label</h2><label for="name">Equipment name</label><input id="name" value="TEST LABEL" maxlength="35"><label for="reference">Reference</label><input id="reference" value="UP0001-1" maxlength="20"><label for="length">Length (mm)</label><input type="number" min="30" max="100" step="1" id="length" value="45"><canvas id="preview" width="360" height="96" aria-label="Label preview"></canvas><p id="dimensions"></p></section>
+<section><div class="buttons"><button id="print" disabled>Print test label</button></div><details><summary>Printer log</summary><pre id="log"></pre></details></section>
+</main>
+<script>
+'use strict';
+const MAGIC=[0xa3,0x1e,0x1c,0], SEED=0x76953521;
+const SERVICE='0000ff00-0000-1000-8000-00805f9b34fb', WRITE='0000ff02-0000-1000-8000-00805f9b34fb', NOTIFY='0000ff01-0000-1000-8000-00805f9b34fb', FLOW='0000ff03-0000-1000-8000-00805f9b34fb';
+const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);return c>>>0});
+function crc32(bytes,seed=SEED){let c=(seed^0xffffffff)>>>0;for(const x of bytes)c=(c>>>8)^crcTable[(c^x)&255];return (c^0xffffffff)>>>0}
+function concat(...arrays){const a=new Uint8Array(arrays.reduce((n,x)=>n+x.length,0));let p=0;for(const b of arrays){a.set(b,p);p+=b.length}return a}
+function u16(x){return [x&255,(x>>>8)&255]}
+function u32(x){return [...u16(x),...u16(x>>>16)]}
+function frame(g,c,p=new Uint8Array(),kind=0x11){const body=concat([kind,g,c],u16(p.length),p);return concat(MAGIC,u16(body.length),body,u32(crc32(body)))}
+function encode(raw){
+ const counts=new Map;for(const b of raw)counts.set(b,(counts.get(b)||0)+1);
+ let serial=0,id=256;const heap=[...counts].sort((a,b)=>a[0]-b[0]).map(([v,n])=>({v,n,seq:serial++}));
+ if(heap.length===1)heap.push({v:heap[0].v===0?1:0,n:0,seq:serial++});
+ while(heap.length>1){heap.sort((a,b)=>a.n-b.n||a.seq-b.seq);const a=heap.shift(),b=heap.shift();heap.push({v:id++,n:a.n+b.n,seq:serial++,a,b})}
+ const pre=[],ino=[],codes=new Map;
+ function walk(t,p=''){pre.push(t.v);if(!t.a){ino.push(t.v);codes.set(t.v,p);return}walk(t.a,p+'0');ino.push(t.v);walk(t.b,p+'1')}
+ walk(heap[0]);let bits='';for(const b of raw)bits+=codes.get(b);const pad=(8-bits.length%8)%8;bits+='0'.repeat(pad);
+ const data=Uint8Array.from({length:bits.length/8},(_,i)=>parseInt(bits.slice(i*8,i*8+8),2));
+ const table=Uint8Array.from([...pre,...ino].flatMap(u16));const body=concat([0x11,12,0,0,0,0,0,pad],data);
+ return {table,payload:concat([0,0],u16(body.length),body)};
+}
+function decode(table,payload){const vals=[];for(let i=0;i<table.length;i+=2)vals.push(table[i]|table[i+1]<<8);const n=vals.length/2;
+ function build(pre,ino){if(pre.length===1)return pre[0];const i=ino.indexOf(pre[0]);return [build(pre.slice(1,i+1),ino.slice(0,i)),build(pre.slice(i+1),ino.slice(i+1))]}
+ const root=build(vals.slice(0,n),vals.slice(n));let node=root;const out=[];const limit=(payload.length-12)*8-payload[11];
+ for(let i=0;i<limit;i++){node=node[(payload[12+(i>>3)]>>(7-(i%8)))&1];if(typeof node==='number'){out.push(node);node=root}}
+ if(node!==root)throw Error('Incomplete compressed data');return Uint8Array.from(out)
+}
+function raster(pixels,w){const raw=new Uint8Array(w*12);for(let x=0;x<w;x++)for(let y=0;y<96;y++){const i=(y*w+x)*4;const gray=(pixels[i]+pixels[i+1]+pixels[i+2])/3;if(gray<128){const row=x;const col=95-y;raw[row*12+(col>>3)]|=128>>(col&7)}}return raw}
+function hex(a){return [...a].map(v=>v.toString(16).padStart(2,'0')).join('')}
+function selftest(){if(hex(frame(5,11))!=='a31e1c00050011050b0000b0fcc019')throw Error('CRC self-test failed');const a=Uint8Array.from({length:4320},(_,i)=>i%7?0:i%256);const {table,payload}=encode(a);if(hex(decode(table,payload))!==hex(a))throw Error('Codec self-test failed')}
+if(typeof document!=='undefined'){
+const $=id=>document.getElementById(id), log=m=>{$('log').textContent+=m+'\n'},status=m=>{$('status').textContent=m;log(m)};
+let device,writer,notify,flow,buffer=new Uint8Array(),pending=null,busy=false;
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function controls(){const ready=!!writer&&!!device?.gatt?.connected;$('print').disabled=!ready||busy;$('disconnect').disabled=!ready||busy;$('connect').disabled=ready||busy||!navigator.bluetooth}
+function fit(ctx,text,size,max,bold=false){for(let s=size;s>=8;s--){ctx.font=(bold?'700 ':'400 ')+s+'px Arial,sans-serif';if(ctx.measureText(text).width<=max)return s}throw Error('Text too long')}
+function render(){const len=Number($('length').value);if(!Number.isFinite(len)||len<30||len>100)throw Error('Length must be 30–100 mm');const name=$('name').value.trim(),ref=$('reference').value.trim();if(!name||!ref)throw Error('Enter a name and reference');const w=Math.round(len*8),c=$('preview');c.width=w;c.height=96;const ctx=c.getContext('2d',{willReadFrequently:true});ctx.fillStyle='#fff';ctx.fillRect(0,0,w,96);ctx.fillStyle='#000';ctx.textBaseline='middle';const x=Math.round(w*.36), left=(x-6)/2;
+ function put(t,cx,y,s,span,bold,align){fit(ctx,t,s,span,bold);ctx.textAlign=align;ctx.fillText(t,cx,y)}
+ put('Uplink',left,36,32,x-12,true,'center');put('PROD',left,64,20,x-12,true,'center');put(name,x+4,24,25,w-x-9,false,'left');put(ref,x+4,63,43,w-x-9,true,'left');
+ const image=ctx.getImageData(0,0,w,96);for(let i=0;i<image.data.length;i+=4){const v=image.data[i]<128?0:255;image.data[i]=image.data[i+1]=image.data[i+2]=v}ctx.putImageData(image,0,0);$('dimensions').textContent=len+' × 12 mm · '+w+' × 96 dots';return raster(image.data,w)}
+function onNotice(e){const d=e.target.value;buffer=concat(buffer,new Uint8Array(d.buffer,d.byteOffset,d.byteLength));while(buffer.length>=6){if(!MAGIC.every((v,i)=>buffer[i]===v)){buffer=buffer.slice(1);continue}const n=buffer[4]|buffer[5]<<8;if(n<5||n>65525){buffer=buffer.slice(1);continue}if(buffer.length<n+10)break;const f=buffer.slice(0,n+10);buffer=buffer.slice(n+10);const crc=new DataView(f.buffer).getUint32(n+6,true);if(crc32(f.slice(6,n+6))!==crc)continue;if(f[6]===0x21){log('ACK '+f[7].toString(16)+':'+f[8].toString(16));if(pending&&f[7]===pending.g&&f[8]===pending.c){const p=pending;pending=null;clearTimeout(p.timer);p.resolve(f.slice(11,n+6))}}}}
+async function write(bytes){if(!writer)throw Error('Not connected');for(let i=0;i<bytes.length;i+=20){const part=bytes.slice(i,i+20);if(typeof writer.writeValueWithoutResponse==='function')await writer.writeValueWithoutResponse(part);else await writer.writeValue(part);await wait(22)}}
+async function command(g,c,p=new Uint8Array()){if(pending)throw Error('Another command is pending');let resolve,reject;const result=new Promise((a,b)=>{resolve=a;reject=b});result.catch(()=>{});const timer=setTimeout(()=>{pending=null;reject(Error('Printer did not acknowledge '+g+':'+c))},10000);pending={g,c,resolve,reject,timer};try{await write(frame(g,c,p));return await result}catch(e){clearTimeout(timer);pending=null;throw e}}
+function clear(){if(pending){clearTimeout(pending.timer);pending.reject(Error('Printer disconnected'));pending=null}writer=null;notify=null;flow=null;buffer=new Uint8Array();controls()}
+$('connect').onclick=async()=>{busy=true;controls();try{status('Looking for TM95…');device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'TM95'}],optionalServices:[SERVICE]});device.addEventListener('gattserverdisconnected',()=>{clear();status('Disconnected')});const server=await device.gatt.connect();const service=await server.getPrimaryService(SERVICE);notify=await service.getCharacteristic(NOTIFY);notify.addEventListener('characteristicvaluechanged',onNotice);await notify.startNotifications();try{flow=await service.getCharacteristic(FLOW);flow.addEventListener('characteristicvaluechanged',()=>{});await flow.startNotifications()}catch(_){}writer=await service.getCharacteristic(WRITE);const identity=await command(1,3);if(!new TextDecoder().decode(identity).includes('TM95'))throw Error('Unexpected printer identity');status('Connected · '+(device.name||'TM95'))}catch(e){if(device?.gatt?.connected)device.gatt.disconnect();clear();status(e.message||String(e))}finally{busy=false;controls()}};
+$('disconnect').onclick=()=>{device?.gatt?.disconnect();clear();status('Disconnected')};
+$('print').onclick=async()=>{busy=true;controls();try{const raw=render(),{table,payload}=encode(raw);if(hex(decode(table,payload))!==hex(raw))throw Error('Encoding check failed');status('Sending label…');await command(5,3);const ready=await command(5,0x20);if(ready.length!==1||ready[0]!==1)throw Error('Printer not ready');await command(5,0x11,Uint8Array.of(0));await command(5,0x0b);await command(5,0x0e,table);await write(frame(5,0x0d,payload,0x10));await command(5,0x0c);status('Print acknowledged. Check the physical label.')}catch(e){status('Print failed: '+(e.message||String(e))+' · Disconnect and reconnect before retrying.');device?.gatt?.disconnect();clear()}finally{busy=false;controls()}};
+for(const id of ['name','reference','length'])$(id).addEventListener('input',()=>{try{render()}catch(e){$('dimensions').textContent=e.message}});
+selftest();render();$('browserHint').hidden=!!navigator.bluetooth;controls();
+}
+</script></body></html>
