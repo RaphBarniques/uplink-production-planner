@@ -197,3 +197,17 @@ test("delete checks ownership and revision, removes crew links, and cannot resur
     assert.equal((await request(db,"DELETE","/"+template.id,"owner-a",{revision:1})).status,200);
   }finally{db.close();}
 });
+
+test("asset codes and physical kit numbers are unique and immutable",async()=>{
+ const db=openProjectDb(":memory:");
+ const item={id:"a",name:"Interface",category:"Equipment",quantity:1,length:"",owner:"Uplink",location:"",caseId:"",notes:"",reference:"UP0001",parts:[{number:2,name:"Power brick"}],nextPartNumber:3};
+ const doc={version:1,cases:[],owners:[{name:"Uplink",type:"company",code:"UP"}],items:[item],referenceCounters:{UP:1}};
+ try{
+  assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:0,document:doc})).status,200);
+  assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:1,document:{...doc,items:[item,{...item,id:"b"}]}})).status,400);
+  assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:1,document:{...doc,items:[{...item,quantity:2}]}})).status,400);
+  assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:1,document:{...doc,items:[]}})).status,200);
+  assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:2,document:{...doc,items:[{...item,id:"b"}]}})).status,400);
+  assert.equal((await request(db,"PUT","/stockroom","owner-a",{revision:2,document:{...doc,items:[{...item,id:"b",reference:"UP0002"}],referenceCounters:{UP:2}}})).status,200);
+ }finally{db.close();}
+});

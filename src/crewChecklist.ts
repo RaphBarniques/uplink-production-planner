@@ -1,3 +1,4 @@
+import {assetTagText,type AssetTag} from "./assetTags";
 import { emptyLogistics, rowAllocations } from "./logisticsData";
 import { appliesToStage, stageProgress, stageQuantity, groupChecklistRows, summarizeChecklist, setGroupProgress, type ProductionData, type ProductionRow, type ProductionStage } from "./production";
 
@@ -14,6 +15,8 @@ export function checklistContainers(rows:ProductionRow[],data:ProductionData):Pl
   return [...totals].map(([name,quantity])=>({name,quantity})).sort((a,b)=>a.name.localeCompare(b.name));
 }
 export const checklistStorage=(rows:ProductionRow[],data:ProductionData)=>[...new Set(rows.flatMap(r=>rowAllocations(r,data.logistics??emptyLogistics()).map(p=>p.storage)).filter(Boolean))].join(" · ");
+export const checklistAssets=(rows:ProductionRow[],data:ProductionData):AssetTag[]=>[...new Map(rows.flatMap(r=>rowAllocations(r,data.logistics??emptyLogistics()).flatMap(p=>p.asset?[[p.asset.reference,p.asset] as const]:[]))).values()];
+export const checklistAssetText=(rows:ProductionRow[],data:ProductionData)=>checklistAssets(rows,data).map(assetTagText).join(" · ");
 export const containerSummary=(boxes:PlannedContainer[])=>boxes.map(p=>boxes.length===1?p.name:p.quantity+" × "+p.name).join(" · ");
 /** Identical items can share a check only when the room and planned containers match. */
 export function crewGroups(rows:ProductionRow[],data:ProductionData,stage:ProductionStage):ProductionRow[][]{
@@ -21,7 +24,7 @@ export function crewGroups(rows:ProductionRow[],data:ProductionData,stage:Produc
     const groups=new Map<string,ProductionRow[]>();
     for(const row of group){
       const boxes=checklistContainers([row],data);
-      const key=JSON.stringify([row.location,boxes.map(b=>[b.name,b.quantity/row.quantity])]);
+      const key=JSON.stringify([row.location,boxes.map(b=>[b.name,b.quantity/row.quantity]),checklistAssets([row],data).map(a=>a.reference)]);
       const list=groups.get(key)??[];list.push(row);groups.set(key,list);
     }
     return [...groups.values()];
@@ -38,7 +41,7 @@ export function crewGroupKey(rows:ProductionRow[],data:ProductionData,stage:Prod
 }
 export interface CrewCheckItem {
   key:string;name:string;length:string;room:string;source:string;containers:PlannedContainer[];collectFrom?:string;
-  total:number;done:number;lastChecked?:{name:string;at:string;actor?:"admin"|"crew"};openIssues:number;
+  assets?:AssetTag[];total:number;done:number;lastChecked?:{name:string;at:string;actor?:"admin"|"crew"};openIssues:number;
 }
 export function crewCheckItems(rows:ProductionRow[],data:ProductionData,stage:ProductionStage):{items:CrewCheckItem[];groups:Map<string,ProductionRow[]>}{
   const groups=new Map<string,ProductionRow[]>(),items:CrewCheckItem[]=[];
@@ -47,7 +50,7 @@ export function crewCheckItems(rows:ProductionRow[],data:ProductionData,stage:Pr
     if(!summary.total)continue;
     groups.set(key,list);
     const ids=new Set(list.map(r=>r.id)),last=(data.crewActivity??[]).findLast(e=>e.stage===stage&&e.rowIds.some(id=>ids.has(id)));
-    items.push({key,name:r.name,length:r.length||(r.estimatedLength?"Est. "+r.estimatedLength:""),room:r.location||"Unassigned area",source:data.sources.find(s=>s.id===r.sourceId)?.name??"Unassigned",containers:checklistContainers(list,data),total:summary.total,done:summary.done,openIssues:data.issues.filter(e=>!e.resolvedAt&&e.stage===stage&&e.rowIds.some(id=>ids.has(id))).length,...(stage==="packing"?{collectFrom:checklistStorage(list,data)}:{}),...(last?{lastChecked:{name:last.name,at:last.at,actor:last.actor}}:{})});
+    items.push({key,name:r.name,length:r.length||(r.estimatedLength?"Est. "+r.estimatedLength:""),room:r.location||"Unassigned area",source:data.sources.find(s=>s.id===r.sourceId)?.name??"Unassigned",containers:checklistContainers(list,data),assets:checklistAssets(list,data),total:summary.total,done:summary.done,openIssues:data.issues.filter(e=>!e.resolvedAt&&e.stage===stage&&e.rowIds.some(id=>ids.has(id))).length,...(stage==="packing"?{collectFrom:checklistStorage(list,data)}:{}),...(last?{lastChecked:{name:last.name,at:last.at,actor:last.actor}}:{})});
   }
   items.sort((a,b)=>a.room.localeCompare(b.room)||containerSummary(a.containers).localeCompare(containerSummary(b.containers))||a.name.localeCompare(b.name));
   return {items,groups};

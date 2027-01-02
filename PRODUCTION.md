@@ -91,3 +91,30 @@ On Projects, **More actions** contains reuse and deletion. Delete requires expli
 ### v1.2.3 mobile refinement
 
 The active saved project is highlighted in its list rather than duplicated; unsaved or offline drafts remain accessible. Project actions use shorter single-line labels and a compact More actions button. Recovery copies are available under Backups. Checklist filters no longer compress the view toggle; single-unit items use the checkbox alone, and repeated grouping information is omitted.
+
+## Permanent asset tags and TM95 labels (v1.3.0)
+
+In Stockroom, open **Owners** and assign each owner a unique 2–4 letter code
+(e.g. UP for Uplink Productions, ZL for another owner). Codes are permanent.
+Loaned and rental equipment can have their own owner codes while retaining the
+Uplink PROD return branding. Venue-provided items do not need asset tags.
+
+Edit a single physical unit (quantity 1), select its owner, choose **Assign
+reference**, add any included parts, then save. The owner's sequence generates
+a permanent base (e.g. UP0042); the main item uses UP0042-1, subsequent
+components UP0042-2, UP0042-3, etc. Removed asset and part numbers are not
+reused. Register individual units separately; ordinary bulk stock stays
+untagged. A linked project's manifest, crew and organizer checklists, and print
+documents show its tag and included parts. Parts are kit contents, not separate
+manifest quantities: check the kit only once all required components are present.
+Existing linked project items refresh their tag snapshots when the organizer
+opens the production panel with the Stockroom available.
+
+The item's **Labels** button opens a label queue with the main item and each
+part. Use **Printer** for a free-form or generic venue label. The TM95 path runs
+locally in a Web Bluetooth-capable browser, e.g. Bluefy on iPhone or Chromium on
+a Bluetooth-capable computer, over HTTPS. Disconnect RLabel before connecting.
+Print each label, verify it, then choose Next part. No printer access or
+additional server service is needed. The printer's physical leading tape margin
+remains; adjustment is not confirmed. The original standalone test page
+(`/tm95-test.html`) remains available for diagnostic use.

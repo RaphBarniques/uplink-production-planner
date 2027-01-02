@@ -1,6 +1,6 @@
 import { appliesToStage, stageQuantity, stageProgress, type ProductionData, type ProductionRow, type ProductionStage } from "./production";
 import { emptyLogistics, packingGroups, rowAllocations } from "./logisticsData";
-import {checklistContainers,containerSummary} from "./crewChecklist";
+import {checklistAssetText,checklistContainers,containerSummary} from "./crewChecklist";
 import type { TitleBlock } from "./types";
 
 export const DOCUMENT_TYPES = {
@@ -49,7 +49,7 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
   if(type==="manifest"||type==="connections"){
     const cableOnly=type==="connections";
     doc.columns=[column(cableOnly?"Cable / connection":"Item / specification",35),column("Qty",8),column("Area",16),...visibleSource,...noteColumn];
-    doc.sections=groupBy(scoped.filter(r=>!cableOnly||r.cable!==undefined||r.category==="Cable"||r.category==="Power"),r=>r.category,r=>r.category,r=>({cells:[join(rowName(r),r.detail),String(r.quantity),r.location||"No area",...sourceCell(r),...noteCell(r)],quantity:r.quantity}));
+    doc.sections=groupBy(scoped.filter(r=>!cableOnly||r.cable!==undefined||r.category==="Cable"||r.category==="Power"),r=>r.category,r=>r.category,r=>({cells:[join(rowName(r),checklistAssetText([r],data),r.detail),String(r.quantity),r.location||"No area",...sourceCell(r),...noteCell(r)],quantity:r.quantity}));
     doc.notice=cableOnly?"Physical cable and power requirements, including standalone entries. Estimated lengths are marked; confirm lengths before packing.":"Planned equipment and cable requirements, including standalone items. Excluded rows are omitted.";
     return doc;
   }
@@ -60,7 +60,7 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
     const eligible=scoped.filter(r=>appliesToStage(r,data,stage)&&(!remaining||stageQuantity(r,stage)>stageProgress(r,stage)));
     doc.sections=groupBy(eligible,r=>stage==="packing"&&includeSources?r.sourceId:r.location,r=>stage==="packing"&&includeSources?sourceName(r.sourceId):r.location||"No area",r=>{
       const required=stageQuantity(r,stage),done=stageProgress(r,stage),qty=remaining?required-done:required;
-      return {quantity:qty,cells:[!remaining&&required===done?"[x]":"[ ]",join(rowName(r),stage==="packing"?rowAllocations(r,log).map(p=>p.storage?"Collect: "+p.storage:"").filter(Boolean).join("; "):""),String(qty),...(remaining?[]:[String(done)]),r.location||"No area",containerSummary(checklistContainers([r],data)),...sourceCell(r),...noteCell(r)]};
+      return {quantity:qty,cells:[!remaining&&required===done?"[x]":"[ ]",join(rowName(r),checklistAssetText([r],data),stage==="packing"?rowAllocations(r,log).map(p=>p.storage?"Collect: "+p.storage:"").filter(Boolean).join("; "):""),String(qty),...(remaining?[]:[String(done)]),r.location||"No area",containerSummary(checklistContainers([r],data)),...sourceCell(r),...noteCell(r)]};
     });
     doc.notice=(remaining?"Remaining quantities only.":"All eligible quantities; existing progress shown.")+(stage==="packing"?" Venue-provided items are omitted.":" Use the connection schedule for detailed wiring.");
     return doc;
@@ -80,7 +80,7 @@ export function buildProductionDocument(rows:ProductionRow[],data:ProductionData
       const r=rowMap.get(l.rowId)!;
       // Always retain verification instructions, even if optional notes are hidden.
       const verification=g.key==="verify"?l.notes.replace(r.notes,"").replace(/^\s*·\s*/,""):"";
-      const detail=join(l.name,length(r),type==="contents"?l.detail:"",verification);
+      const detail=join(l.name,length(r),l.assetText??(g.key==="verify"?checklistAssetText([r],data):""),type==="contents"?l.detail:"",verification);
       return {quantity:l.quantity,cells:[...(doc.checklist?["[ ]"]:[]),detail,String(l.quantity),r.location||"No area",join(includeSources?l.source:"",l.storage),...(includeNotes?[r.notes]:[])]};
     })
   }));

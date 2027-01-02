@@ -114,8 +114,30 @@ async function stockroomApi(request,db,owner){
     const validText=(v,max=1000)=>typeof v==="string"&&v.length<=max;
     const validID=v=>validText(v,120)&&v.length>0;
     const unique=values=>new Set(values.map(x=>x.id)).size===values.length;
-    if(doc.owners!==undefined&&(!Array.isArray(doc.owners)||doc.owners.length>1000||!doc.owners.every(o=>o&&validText(o.name,250)&&o.name.trim()&&["company","personal"].includes(o.type))||new Set(doc.owners.map(o=>o.name.trim().toLowerCase())).size!==doc.owners.length))return fail("Invalid Stockroom owners.",400);
+    if(doc.owners!==undefined&&(!Array.isArray(doc.owners)||doc.owners.length>1000||!doc.owners.every(o=>o&&validText(o.name,250)&&o.name.trim()&&["company","personal","loan","rental","other"].includes(o.type)&&(o.code===undefined||/^[A-Z]{2,4}$/.test(o.code)))||new Set(doc.owners.map(o=>o.name.trim().toLowerCase())).size!==doc.owners.length))return fail("Invalid Stockroom owners.",400);
     if(!doc.items.every(i=>i&&(!i.template||(typeof i.template==="object"&&validText(i.template.label,250)&&validText(i.template.deviceType,120)&&Array.isArray(i.template.ports)&&i.template.ports.length<=1000&&(!i.template.id||validID(i.template.id))))&&(i.cableKind===undefined||validText(i.cableKind,250))&&validID(i.id)&&validText(i.name,250)&&i.name.trim()&&validText(i.category,30)&&validText(i.length,80)&&validText(i.owner,250)&&validText(i.location,250)&&validText(i.caseId,120)&&validText(i.notes)&&Number.isInteger(i.quantity)&&i.quantity>=0&&i.quantity<=100000)||!unique(doc.items)||!doc.cases.every(c=>c&&validID(c.id)&&validText(c.name,250)&&c.name.trim()&&validText(c.location,250)&&validText(c.notes))||!unique(doc.cases))return fail("Invalid Stockroom item or case.",400);
+    const codes=(doc.owners??[]).flatMap(o=>o.code?[o.code]:[]);
+    const refs=doc.items.flatMap(i=>i.reference?[i.reference]:[]);
+    const counters=doc.referenceCounters??{};
+    if(new Set(codes).size!==codes.length||new Set(refs).size!==refs.length||typeof counters!=="object"||Array.isArray(counters)||Object.entries(counters).some(([k,v])=>!/^[A-Z]{2,4}$/.test(k)||!Number.isInteger(v)||v<0||v>99999999))return fail("Invalid or duplicate asset codes.",400);
+    for(const i of doc.items){
+      if(i.reference===undefined){if(i.parts!==undefined||i.nextPartNumber!==undefined)return fail("Parts require an asset reference.",400);continue;}
+      const m=typeof i.reference==="string"&&i.reference.match(/^([A-Z]{2,4})([0-9]{4,8})$/);
+      if(!m||i.quantity!==1||!(Number(m[2])>0)||!doc.owners?.some(o=>o.name.toLowerCase()===i.owner.toLowerCase()&&o.code===m[1])||!(counters[m[1]]>=Number(m[2]))||!Array.isArray(i.parts)||i.parts.length>100||!i.parts.every(p=>p&&Number.isInteger(p.number)&&p.number>=2&&p.number<=9999&&validText(p.name,100)&&p.name.trim())||new Set(i.parts.map(p=>p.number)).size!==i.parts.length||!Number.isInteger(i.nextPartNumber)||i.nextPartNumber<Math.max(2,...i.parts.map(p=>p.number+1))||i.nextPartNumber>10000)return fail("Invalid equipment reference or kit parts.",400);
+    }
+    if(rev>0){
+      const old=await db.prepare("SELECT revision, document FROM stockroom WHERE owner_id=?").bind(owner).first();
+      if(old?.revision===rev){
+        const prior=JSON.parse(old.document);
+        if(Object.entries(prior.referenceCounters??{}).some(([k,v])=>(counters[k]??-1)<v))return fail("Asset numbers cannot be reused.",400);
+        for(const i of doc.items){const before=prior.items.find(x=>x.id===i.id);
+          if(before?.reference&&(i.reference!==before.reference||i.owner!==before.owner||i.nextPartNumber<before.nextPartNumber))return fail("Existing asset references cannot change.",400);
+          if(i.reference&&!before?.reference){const m=i.reference.match(/^([A-Z]+)([0-9]+)$/);if(Number(m[2])<=(prior.referenceCounters?.[m[1]]??0))return fail("Asset numbers cannot be reused.",400);}
+          if(before?.reference&&i.parts.some(p=>!before.parts.some(x=>x.number===p.number)&&p.number<before.nextPartNumber))return fail("Part numbers cannot be reused.",400);
+        }
+        if((prior.owners??[]).some(o=>o.code&&!(doc.owners??[]).some(x=>x.name.toLowerCase()===o.name.toLowerCase()&&x.code===o.code)))return fail("Existing owner codes cannot change.",400);
+      }
+    }
     const updatedAt=new Date().toISOString(),json=JSON.stringify(doc);
     const result=rev===0?await db.prepare("INSERT INTO stockroom (owner_id,revision,document,updated_at) VALUES (?,1,?,?) ON CONFLICT(owner_id) DO NOTHING").bind(owner,json,updatedAt).run():await db.prepare("UPDATE stockroom SET revision=revision+1, document=?,updated_at=? WHERE owner_id=? AND revision=?").bind(json,updatedAt,owner,rev).run();
     if(result.meta.changes!==1)return fail("Stockroom has changed on another device. Reload before editing; your current form is retained.",409);

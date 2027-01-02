@@ -1,20 +1,21 @@
+import { assetTagText, normalizeAssetTag, type AssetPart, type AssetTag } from "./assetTags";
 import type { DeviceTemplate } from "./types";
 import type { ProductionCategory, ProductionRow } from "./productionData";
-export interface StockItem {template?:DeviceTemplate;cableKind?:string;id:string;name:string;category:ProductionCategory;quantity:number;length:string;owner:string;location:string;caseId:string;notes:string}
+export interface StockItem {reference?:string;parts?:AssetPart[];nextPartNumber?:number;template?:DeviceTemplate;cableKind?:string;id:string;name:string;category:ProductionCategory;quantity:number;length:string;owner:string;location:string;caseId:string;notes:string}
 export interface StockCase {id:string;name:string;location:string;notes:string}
-export interface StockOwner {name:string;type:"company"|"personal"}
-export interface Stockroom {version:1;items:StockItem[];cases:StockCase[];owners?:StockOwner[]}
+export interface StockOwner {name:string;type:"company"|"personal"|"loan"|"rental"|"other";code?:string}
+export interface Stockroom {version:1;items:StockItem[];cases:StockCase[];owners?:StockOwner[];referenceCounters?:Record<string,number>}
 export function stockOwnerOptions(stock:Stockroom,projectSources:ReadonlyArray<{name:string;type:string}> = []):StockOwner[]{
   const options=new Map<string,StockOwner>();
-  const add=(name:string,type:StockOwner["type"])=>{name=name.trim();if(name)options.set(name.toLowerCase(),{name,type});};
+  const add=(name:string,type:StockOwner["type"],code?:string)=>{name=name.trim();if(name)options.set(name.toLowerCase(),{name,type,...(code?{code}:{})});};
   add("Company","company");add("Personal","personal");
   for(const i of stock.items)if(i.owner.trim()&&!options.has(i.owner.trim().toLowerCase()))add(i.owner,"company");
-  for(const s of projectSources)if(s.type==="company"||s.type==="personal")add(s.name,s.type);
-  for(const owner of stock.owners??[])add(owner.name,owner.type);
+  for(const s of projectSources)if(["company","personal","loan","rental","other"].includes(s.type))add(s.name,s.type as StockOwner["type"]);
+  for(const owner of stock.owners??[])add(owner.name,owner.type,owner.code);
   return [...options.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
 export interface EventContainer {id:string;name:string;caseId:string;destination:string;notes:string}
-export interface Allocation {id:string;quantity:number;containerId:string;stockId:string;storage:string;stockOwner?:string}
+export interface Allocation {id:string;quantity:number;containerId:string;stockId:string;storage:string;stockOwner?:string;asset?:AssetTag}
 export interface Logistics {containers:EventContainer[]; allocations:Record<string,{signature:string;parts:Allocation[]}>}
 export const emptyStockroom=():Stockroom=>({version:1,items:[],cases:[]});
 export const emptyLogistics=():Logistics=>({containers:[],allocations:{}});
@@ -27,7 +28,7 @@ export function normalizeLogistics(v:unknown):Logistics{
   const raw=obj(v),containers:EventContainer[]=[],seen=new Set<string>();
   for(const value of list(raw.containers)){const c=obj(value),id=str(c.id),name=str(c.name).trim();if(!id||!name||seen.has(id))continue;seen.add(id);containers.push({id,name,caseId:str(c.caseId),destination:str(c.destination),notes:str(c.notes)});}
   const allocations:Logistics["allocations"]={};
-  for(const [id,value] of Object.entries(obj(raw.allocations))){if(!/^(device|cable|manual|rack|rack-accessory):/.test(id))continue;const v=obj(value),parts:Allocation[]=[],seenParts=new Set<string>();for(const p of list(v.parts)){const x=obj(p),pid=str(x.id),quantity=qty(x.quantity);if(!pid||!quantity||seenParts.has(pid))continue;seenParts.add(pid);parts.push({id:pid,quantity,containerId:seen.has(str(x.containerId))?str(x.containerId):"",stockId:str(x.stockId),storage:str(x.storage),...(str(x.stockOwner)?{stockOwner:str(x.stockOwner)}:{})});}if(parts.length)allocations[id]={signature:str(v.signature),parts};}
+  for(const [id,value] of Object.entries(obj(raw.allocations))){if(!/^(device|cable|manual|rack|rack-accessory):/.test(id))continue;const v=obj(value),parts:Allocation[]=[],seenParts=new Set<string>();for(const p of list(v.parts)){const x=obj(p),asset=normalizeAssetTag(x.asset),pid=str(x.id),quantity=qty(x.quantity);if(!pid||!quantity||seenParts.has(pid))continue;seenParts.add(pid);parts.push({id:pid,quantity,containerId:seen.has(str(x.containerId))?str(x.containerId):"",stockId:str(x.stockId),storage:str(x.storage),...(str(x.stockOwner)?{stockOwner:str(x.stockOwner)}:{}),...(asset&&quantity===1?{asset}:{})});}if(parts.length)allocations[id]={signature:str(v.signature),parts};}
   return {containers,allocations};
 }
 export function rowAllocations(row:ProductionRow,log:Logistics):Allocation[]{
@@ -57,7 +58,7 @@ export function matchingStock(row:ProductionRow,stock:Stockroom):StockItem[]{
   const exact=identityStockMatches(row,stock);if(exact.length)return exact;
   return stock.items.filter(i=>norm(i.name)===norm(row.name)&&i.category===row.category&&norm(i.length)===norm(row.length));
 }
-export interface PackingLine {name:string;length:string;quantity:number;source:string;storage:string;detail:string;notes:string;rowId:string}
+export interface PackingLine {name:string;length:string;quantity:number;source:string;storage:string;detail:string;notes:string;rowId:string;assetText?:string}
 export interface PackingGroup {key:string;name:string;destination:string;notes:string;lines:PackingLine[]}
 export function packingGroups(rows:ProductionRow[],log:Logistics,sourceName:(id:string)=>string,stage:"packing"|"teardown"|"return"):PackingGroup[]{
   const groups=new Map<string,PackingGroup>();
@@ -69,13 +70,13 @@ export function packingGroups(rows:ProductionRow[],log:Logistics,sourceName:(id:
     const allocated=parts.reduce((n,p)=>n+p.quantity,0);
     const fallback:Allocation={id:"unallocated",quantity:r.quantity-allocated,containerId:"",stockId:"",storage:""};
     const all=[...parts,...(fallback.quantity>0?[fallback]:[])];
-    const line=(quantity:number,storage:string,notes=r.notes,stockOwner=""):PackingLine=>({name:r.name,length:r.length,quantity,source:stockOwner&&norm(stockOwner)!==norm(source)?source+" · Stock: "+stockOwner:source,storage,detail:r.detail,notes,rowId:r.id});
+    const line=(quantity:number,storage:string,notes=r.notes,stockOwner="",assetText=""):PackingLine=>({name:r.name,length:r.length,quantity,source:stockOwner&&norm(stockOwner)!==norm(source)?source+" · Stock: "+stockOwner:source,storage,detail:r.detail,notes,rowId:r.id,...(assetText?{assetText}:{})});
     // Quantities are tracked per manifest row, not per box. Never guess which
     // box is affected if only part of a split row still needs action.
     const destinations=new Set(all.map(p=>JSON.stringify([p.containerId,p.storage])));
     if(count<r.quantity&&destinations.size>1){const choices=[...new Set(all.map(p=>log.containers.find(c=>c.id===p.containerId)?.name??"Unassigned"))].join(", ");add("verify","Verify partial quantities","","The quantity is known, but the exact box distribution is not.",line(count,"",[r.notes,"Check planned destinations: "+choices].filter(Boolean).join(" · ")));continue;}
     let remaining=count;
-    for(const p of all){const n=Math.min(p.quantity,remaining);remaining-=n;if(!n)continue;const c=log.containers.find(x=>x.id===p.containerId);add(c?.id??"unassigned",c?.name??"Unassigned container",c?.destination??"",c?.notes??"",line(n,p.storage,r.notes,p.stockOwner));}
+    for(const p of all){const n=Math.min(p.quantity,remaining);remaining-=n;if(!n)continue;const c=log.containers.find(x=>x.id===p.containerId);add(c?.id??"unassigned",c?.name??"Unassigned container",c?.destination??"",c?.notes??"",line(n,p.storage,r.notes,p.stockOwner,assetTagText(p.asset)));}
   }
   return [...groups.values()].sort((a,b)=>Number(a.key==="unassigned"||a.key==="verify")-Number(b.key==="unassigned"||b.key==="verify")||a.name.localeCompare(b.name));
 }

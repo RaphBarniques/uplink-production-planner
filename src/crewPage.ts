@@ -1,3 +1,4 @@
+import {assetTagText} from "./assetTags";
 import type { CrewCheckItem } from "./crewChecklist";
 type Stage="packing"|"setup"|"teardown"|"return";
 const phases:Record<Stage,string>={packing:"Packing",setup:"Setup",teardown:"Teardown",return:"Return"};
@@ -31,7 +32,7 @@ function render(){
   for(const s of view.allowedStages??[view.stage]){const b=button(phases[s],()=>void switchPhase(s));b.setAttribute("aria-pressed",String(s===view.stage));b.disabled=busy||s===view.stage;stageNav.append(b);}
   const total=view.items.reduce((n,i)=>n+i.total,0),done=view.items.reduce((n,i)=>n+i.done,0);
   count.textContent=done+" / "+total+" complete · "+(total-done)+" remaining";progress.max=total||1;progress.value=done;
-  const matches=view.items.filter(i=>(!remaining.checked||i.done<i.total)&&[i.name,i.length,i.room,i.source,boxText(i)].join(" ").toLowerCase().includes(search.value.toLowerCase()));
+  const matches=view.items.filter(i=>(!remaining.checked||i.done<i.total)&&[i.name,i.length,i.room,i.source,boxText(i),...(i.assets??[]).map(assetTagText)].join(" ").toLowerCase().includes(search.value.toLowerCase()));
   const groups=new Map<string,CrewCheckItem[]>();for(const item of matches){const k=groupLabel(item);const items=groups.get(k)??[];items.push(item);groups.set(k,items);}
   if(!matches.length){list.append(element("p",view.items.length===0?"Nothing required for this phase.":total===done?"Everything is checked off.":"No matching remaining items.","empty"));return;}
   for(const [label,items] of [...groups].sort(([a],[b])=>a.localeCompare(b))){
@@ -40,6 +41,7 @@ function render(){
       const row=element("article","",i.done===i.total?"item done":"item"),toggle=button(i.done===i.total?"✓":"",()=>void update(i,i.done===i.total?0:i.total),"check");
       toggle.setAttribute("aria-label",(i.done===i.total?"Uncheck ":"Complete ")+i.name);toggle.setAttribute("aria-pressed",String(i.done===i.total));toggle.disabled=busy||!name;
       const info=element("div","","info");info.append(element("strong",[i.name,i.length].filter(Boolean).join(" · ")),element("div","Planned box: "+(boxText(i)||"Unassigned box"),"box"));
+      for(const asset of i.assets??[])info.append(element("small",assetTagText(asset),"muted"));
       if(view.stage!=="setup"&&i.room!=="Unassigned area")info.append(element("div","Room: "+i.room,"room"));
       if(view.stage==="return")info.append(element("div","Source: "+i.source,"muted"));
       if(view.stage==="packing"&&i.collectFrom)info.append(element("small","Collect from: "+i.collectFrom,"muted"));

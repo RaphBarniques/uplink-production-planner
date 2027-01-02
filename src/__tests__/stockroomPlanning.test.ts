@@ -63,6 +63,16 @@ describe("Stockroom planning",()=>{
    expect(rowAllocations(r,changed.logistics!)[0].stockId).toBe("");
    expect(reconcileStock(changed,[{...r,sourceId:"venue",stockroomItemId:"cam"}],stock)).toBe(changed);
  });
+ it("snapshots tagged units and parts without double-allocating a physical unit",()=>{
+   const tagged={...item,reference:"UP0001",parts:[{number:2,name:"Power brick"}],nextPartNumber:3};
+   const inventory={...stock,items:[tagged]};
+   const a=row({stockroomItemId:"cam"}),b=row({id:"device:2",stockroomItemId:"cam"});
+   const data=reconcileStock(defaultProduction(),[a,b],inventory);
+   expect(rowAllocations(a,data.logistics!)[0].asset).toEqual({reference:"UP0001",parts:tagged.parts});
+   expect(rowAllocations(b,data.logistics!)).toEqual([]);
+   expect(normalizeProduction(data).logistics).toEqual(data.logistics);
+   expect(reconcileStock(data,[a,b],inventory)).toBe(data);
+ });
  it("retains pre-existing splits and manual stock IDs",()=>{
    const r=row({quantity:2,templateId:"model1"});const d={...defaultProduction(),logistics:{...emptyLogistics(),allocations:{[r.id]:{signature:r.signature,parts:[{id:"a",quantity:1,containerId:"",stockId:"",storage:"A"},{id:"b",quantity:1,containerId:"",stockId:"",storage:"B"}]}}}};
    expect(reconcileStock(d,[r],stock)).toBe(d);
